@@ -1,146 +1,118 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { api, errorText, type DonorResult } from '../api';
-import { BloodGroupSelect, DonorMap } from '../components';
+import { Icon, Segmented, TypePicker, spring } from '../components';
 import { currentPosition, geocode, type Point } from '../geo';
-import { navigate, useSearch } from '../router';
+import { NightMap } from '../map';
+import { navigate } from '../router';
 
-const RADII = [5, 10, 25, 50, 100, 200];
+type Availability = '' | 'available' | 'unavailable';
 
 export default function FindDonor() {
-  const search = useSearch();
-  const params = new URLSearchParams(search);
+  const params = new URLSearchParams(location.search);
   const [bloodGroup, setBloodGroup] = useState(params.get('bloodGroup') ?? '');
-  const [location, setLocation] = useState(params.get('location') ?? '');
-  const [radiusKm, setRadiusKm] = useState(params.get('radiusKm') ?? '25');
-  const [availability, setAvailability] = useState(params.get('availability') ?? '');
+  const [place, setPlace] = useState(params.get('location') ?? '');
+  const [radiusKm, setRadiusKm] = useState(Number(params.get('radiusKm') ?? 10));
+  const [availability, setAvailability] = useState<Availability>((params.get('availability') as Availability) ?? '');
   const [center, setCenter] = useState<Point | null>(null);
   const [donors, setDonors] = useState<DonorResult[]>([]);
-  const [state, setState] = useState<{ kind: 'idle' | 'loading' | 'done' | 'error'; message?: string }>({ kind: 'idle' });
+  const [status, setStatus] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const firstRun = useRef(true);
 
-  const run = useCallback(async (point: Point | null) => {
-    setState({ kind: 'loading' });
-    const query = new URLSearchParams({ radiusKm, availability, bloodGroup });
-    if (point) { query.set('lat', String(point.lat)); query.set('lng', String(point.lng)); }
-    navigate(`/find?${new URLSearchParams({ bloodGroup, location, radiusKm, availability })}`, true);
+  const run = async (point: Point | null) => {
+    setStatus({ busy: true });
+    const q = new URLSearchParams({ bloodGroup, availability, radiusKm: String(radiusKm) });
+    if (point) { q.set('lat', String(point.lat)); q.set('lng', String(point.lng)); }
+    navigate(`/find?${new URLSearchParams({ bloodGroup, location: place, radiusKm: String(radiusKm), availability })}`, true);
     try {
       setCenter(point);
-      setDonors(await api<DonorResult[]>(`/api/donors?${query}`));
-      setState({ kind: 'done' });
+      setDonors(await api<DonorResult[]>(`/api/donors?${q}`));
+      setStatus({ busy: false });
     } catch (e) {
-      setState({ kind: 'error', message: errorText(e) });
+      setStatus({ busy: false, error: errorText(e) });
     }
-  }, [bloodGroup, location, radiusKm, availability]);
+  };
 
-  const searchTyped = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!location.trim()) return run(null);
-    setState({ kind: 'loading' });
-    const point = await geocode(location);
-    if (!point) return setState({ kind: 'error', message: `Couldn't find "${location}". Try a nearby area or city name.` });
+  const searchPlace = async () => {
+    if (!place.trim()) return run(null);
+    setStatus({ busy: true });
+    const point = await geocode(place);
+    if (!point) return setStatus({ busy: false, error: `We couldn't find "${place}". Try the area and city, or use your current location.` });
     run(point);
   };
 
   const searchHere = async () => {
     try {
-      setLocation('');
+      setPlace('');
       run(await currentPosition());
     } catch (e) {
-      setState({ kind: 'error', message: errorText(e) });
+      setStatus({ busy: false, error: errorText(e) });
     }
   };
 
-  useEffect(() => { if (search) void searchTyped(); }, []); // run the search a link or the home page sent us here with
+  useEffect(() => { void (params.get('near') ? searchHere() : searchPlace()); }, []);
+
+  // Filters re-run the current search (debounced for the distance slider).
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    const t = setTimeout(() => void run(center), 300);
+    return () => clearTimeout(t);
+  }, [bloodGroup, radiusKm, availability]);
 
   return (
-    <div className="find-donor-page">
-      <div className="page-header">
-        <h1 className="page-title">Find Blood Donor</h1>
-        <p className="page-subtitle">Shows every donor whose blood is compatible with the group you need.</p>
-      </div>
+    <div className="find">
+      <div className="find-map"><NightMap center={center} donors={donors} radiusKm={radiusKm} /></div>
 
-      <form className="filters-wrapper" onSubmit={searchTyped}>
-        <div className="filters-bar">
-          <div className="filter-group">
-            <label htmlFor="blood-group" className="filter-label">BLOOD GROUP NEEDED</label>
-            <BloodGroupSelect id="blood-group" className="filter-select" placeholder="All Blood Groups" value={bloodGroup} onChange={setBloodGroup} />
-          </div>
-          <div className="filter-group">
-            <label htmlFor="location" className="filter-label">LOCATION</label>
-            <input id="location" className="filter-select" placeholder="Area or city" value={location} onChange={e => setLocation(e.target.value)} />
-          </div>
-          <div className="filter-group">
-            <label htmlFor="radius-km" className="filter-label">DISTANCE</label>
-            <select id="radius-km" className="filter-select" value={radiusKm} onChange={e => setRadiusKm(e.target.value)}>
-              {RADII.map(r => <option key={r} value={r}>Within {r} km</option>)}
-            </select>
-          </div>
-          <div className="filter-group">
-            <label htmlFor="availability" className="filter-label">AVAILABILITY</label>
-            <select id="availability" className="filter-select" value={availability} onChange={e => setAvailability(e.target.value)}>
-              <option value="">All</option>
-              <option value="available">Available</option>
-              <option value="unavailable">Unavailable</option>
-            </select>
-          </div>
-          <button type="submit" className="apply-btn">Apply Filters</button>
-          <button type="button" className="apply-btn secondary" onClick={searchHere}>Use my location</button>
-        </div>
-      </form>
-
-      <div className="content-grid">
-        <div className="map-panel">
-          <div className="map-header">
-            <div className="map-header-row"><span className="map-title">Nearby Donors Map</span></div>
-            <p className="map-subtitle">Pins show approximate locations (about 1 km).</p>
-          </div>
-          <div className="map-wrapper"><DonorMap center={center} donors={donors} /></div>
-          <div className="map-legend">
-            <div className="legend-item"><span className="legend-dot legend-available" /><span>Available</span></div>
-            <div className="legend-item"><span className="legend-dot legend-unavailable" /><span>Unavailable</span></div>
-            <div className="legend-item"><span className="legend-dot legend-you" /><span>Search location</span></div>
-          </div>
+      <aside className="find-rail">
+        <div className="stack-sm">
+          <h1 className="h2">Find donors</h1>
+          <p className="muted small">Includes every blood type that can safely give to the patient.</p>
         </div>
 
-        <div className="donor-list-panel">
-          <div className="list-header">
-            <h2 className="list-title">Donors</h2>
-            <span className="results-count" aria-live="polite">{donors.length} result{donors.length === 1 ? '' : 's'}</span>
+        <form className="form" onSubmit={e => { e.preventDefault(); void searchPlace(); }}>
+          <TypePicker name="find-type" legend="Patient's blood type" value={bloodGroup} onChange={setBloodGroup} allowAny />
+          <div className="field">
+            <label htmlFor="find-place">Hospital or area</label>
+            <div className="input-row">
+              <input id="find-place" className="input" placeholder="e.g. Gulshan, Dhaka" value={place} onChange={e => setPlace(e.target.value)} />
+              <button type="button" className="icon-btn" aria-label="Search near my current location" title="Near me" onClick={searchHere}><Icon name="locate" /></button>
+            </div>
           </div>
-          <div className="donor-list">
-            {state.kind === 'loading' && <StateBox title="Searching for donors…" />}
-            {state.kind === 'error' && <StateBox title="Search failed" sub={state.message} />}
-            {state.kind === 'idle' && <StateBox title="Start your search to see donors" sub="Pick a blood group and location, then apply filters." />}
-            {state.kind === 'done' && donors.length === 0 && <StateBox title="No donors found" sub="Try a larger distance or different filters." />}
-            {state.kind === 'done' && donors.map((d, i) => <DonorCard key={i} donor={d} />)}
+          <div className="field">
+            <label htmlFor="find-radius">Within {radiusKm} km</label>
+            <input id="find-radius" type="range" min={1} max={100} value={radiusKm} onChange={e => setRadiusKm(Number(e.target.value))} />
           </div>
-          {state.kind === 'done' && donors.length > 0 && (
-            <p className="field-hint">For privacy, donors' contact details are shared only when they accept a hospital's emergency request.</p>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
+          <Segmented<Availability> name="find-avail" legend="Availability" value={availability} onChange={setAvailability}
+            options={[{ value: '', label: 'Everyone' }, { value: 'available', label: 'Can donate' }, { value: 'unavailable', label: 'Not now' }]} />
+          <button type="submit" className="btn btn-primary btn-block">Search</button>
+        </form>
 
-function StateBox({ title, sub }: { title: string; sub?: string }) {
-  return <div className="state-box"><p className="state-title">{title}</p>{sub && <p className="state-sub">{sub}</p>}</div>;
-}
-
-function DonorCard({ donor }: { donor: DonorResult }) {
-  return (
-    <div className="donor-card">
-      <div className="card-top no-avatar">
-        <div className="donor-info">
-          <h3 className="donor-name">{donor.displayName}</h3>
-          <div className="donor-location-row">
-            <span>{donor.distanceKm == null ? 'Distance unknown' : `About ${donor.distanceKm} km away`}</span>
+        <section aria-live="polite" className="stack-sm">
+          <div className="results-head">
+            <h2 className="h3">{status.busy ? 'Searching…' : `${donors.length} donor${donors.length === 1 ? '' : 's'}`}</h2>
+            {!center && !status.busy && <span className="hint">Add a place to sort by distance</span>}
           </div>
-        </div>
-        <div className="donor-badges">
-          <span className="blood-type-badge">{donor.bloodGroup}</span>
-          <span className={`avail-badge ${donor.available ? 'avail-yes' : 'avail-no'}`}>{donor.available ? 'Available' : 'Not Available'}</span>
-        </div>
-      </div>
+          {status.error && <p className="error" role="alert">{status.error}</p>}
+          {!status.busy && !status.error && donors.length === 0 && <p className="muted">No donors match. Try a wider distance or another blood type.</p>}
+          <ul className="donors">
+            <AnimatePresence initial={false}>
+              {donors.map((d, i) => (
+                <motion.li key={`${d.displayName}-${d.approxLatitude}-${i}`} className="donor" layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring}>
+                  <div>
+                    <b>{d.displayName}</b>
+                    <span className="hint">{d.distanceKm == null ? 'Distance unknown' : `About ${d.distanceKm} km away`}</span>
+                  </div>
+                  <div className="donor-side">
+                    <span className="type-badge">{d.bloodGroup}</span>
+                    <span className={`status ${d.available ? 'on' : ''}`}>{d.available ? 'Can donate' : 'Not now'}</span>
+                  </div>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+          {donors.length > 0 && <p className="hint">Contact details are shared only when a donor accepts a hospital's request.</p>}
+        </section>
+      </aside>
     </div>
   );
 }

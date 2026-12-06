@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, errorText, formatDateTime, URGENCIES, type Dashboard, type RequestDetail } from '../api';
+import { AnimatePresence, motion } from 'motion/react';
+import { api, errorText, formatDateTime, URGENCIES, type Dashboard, type RequestDetail, type Urgency } from '../api';
 import { isStaff, useRequireAuth } from '../auth';
-import { BloodGroupSelect } from '../components';
+import { Icon, Segmented, TypePicker, spring } from '../components';
 import { useLocator } from '../geo';
 import { useRefresh } from '../notifications';
 
@@ -16,66 +17,68 @@ export default function Requests() {
   if (!me) return null;
 
   return (
-    <section className="section">
-      <div className="container">
-        <div className="page-header">
-          <h1 className="page-title">Emergency Requests</h1>
-          <p className="page-subtitle">Post a request and matching donors nearby are alerted instantly. Last {30} days.</p>
+    <div className="page">
+      <header className="page-head">
+        <div className="stack-sm">
+          <h1 className="h1">Hospital requests</h1>
+          <p className="muted">Post a request and compatible donors nearby are alerted right away. Figures cover the last 30 days.</p>
         </div>
-        {error && <div className="error-message" role="alert">{error}</div>}
+      </header>
+      {error && <p className="error" role="alert">{error}</p>}
 
-        {dashboard && (
-          <div className="tiles">
-            <Tile label="Open requests" value={dashboard.openRequests} />
-            <Tile label="Fill rate" value={`${Math.round(dashboard.fillRate * 100)}%`} hint="Requests where accepted donors covered the units needed" />
-            <Tile label="Avg. response time" value={dashboard.avgResponseMinutes == null ? '—' : `${dashboard.avgResponseMinutes} min`} />
-          </div>
-        )}
+      {dashboard && (
+        <div className="tiles">
+          <div className="tile"><b>{dashboard.openRequests}</b><span>Open requests</span></div>
+          <div className="tile" title="Requests where accepted donors covered the units needed"><b>{Math.round(dashboard.fillRate * 100)}%</b><span>Fill rate</span></div>
+          <div className="tile"><b>{dashboard.avgResponseMinutes == null ? 'None yet' : `${dashboard.avgResponseMinutes} min`}</b><span>Average donor response</span></div>
+        </div>
+      )}
 
-        <div className="requests-layout">
-          <NewRequestForm onCreated={id => { load(); setSelected(id); }} />
-          <div className="stack">
-            <div className="card">
-              <h2 className="card-title">Your requests</h2>
-              {dashboard?.requests.length === 0 && <p className="field-hint">No requests yet.</p>}
-              {!!dashboard?.requests.length && (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead><tr><th>Hospital</th><th>Group</th><th>Units</th><th>Urgency</th><th>Status</th><th>Notified</th><th>Accepted</th><th>Declined</th><th /></tr></thead>
-                    <tbody>
-                      {dashboard.requests.map(r => (
-                        <tr key={r.id} className={selected === r.id ? 'selected' : ''}>
-                          <td>{r.hospital}</td><td>{r.bloodGroup}</td><td>{r.units}</td>
-                          <td><span className={`urgency-badge ${r.urgency.toLowerCase()}`}>{r.urgency}</span></td>
-                          <td>{r.status === 'Open' && new Date(r.expiresAt) < new Date() ? 'Expired' : r.status}</td>
-                          <td>{r.notified}</td><td>{r.accepted}</td><td>{r.declined}</td>
-                          <td><button className="link-button" onClick={() => setSelected(r.id)}>View</button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-            {selected != null && <RequestPanel id={selected} onChanged={load} />}
-          </div>
+      <div className="staff">
+        <NewRequestForm onCreated={id => { load(); setSelected(id); }} />
+        <div className="stack">
+          <section className="card">
+            <h2 className="h3">Your requests</h2>
+            {dashboard?.requests.length === 0 && <p className="muted">No requests yet. Post one and matched donors appear here as they respond.</p>}
+            {!!dashboard?.requests.length && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Hospital</th><th>Type</th><th>Units</th><th>Urgency</th><th>Status</th><th>Alerted</th><th>Accepted</th><th>Declined</th><th /></tr></thead>
+                  <tbody>
+                    {dashboard.requests.map(r => (
+                      <tr key={r.id} className={selected === r.id ? 'sel' : ''}>
+                        <td>{r.hospital}</td><td>{r.bloodGroup}</td><td>{r.units}</td>
+                        <td><span className={`urg ${r.urgency.toLowerCase()}`}>{r.urgency}</span></td>
+                        <td>{r.status === 'Open' && new Date(r.expiresAt) < new Date() ? 'Expired' : r.status}</td>
+                        <td>{r.notified}</td><td>{r.accepted}</td><td>{r.declined}</td>
+                        <td><button className="btn-text" onClick={() => setSelected(r.id)}>View</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <AnimatePresence mode="wait">
+            {selected != null && (
+              <motion.div key={selected} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
+                <RequestPanel id={selected} onChanged={load} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
-function Tile({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
-  return <div className="tile" title={hint}><div className="tile-value">{value}</div><div className="tile-label">{label}</div></div>;
-}
-
 function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
-  const empty = { hospital: '', bloodGroup: '', units: '1', urgency: 'Urgent', radiusKm: '25', expiresInHours: '24', notes: '', location: '' };
+  const empty = { hospital: '', bloodGroup: '', units: '1', urgency: 'Urgent' as Urgency, radiusKm: '25', expiresInHours: '24', notes: '', location: '' };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const locator = useLocator();
-  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,7 +86,7 @@ function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
     setError('');
     try {
       const point = await locator.resolve(form.location || form.hospital);
-      if (!point) throw new Error('Couldn\'t find that location. Try the area and city, or use your current location.');
+      if (!point) throw new Error('We couldn\'t find that location. Try the area and city, or use your current location.');
       const created = await api<{ id: number }>('/api/requests', 'POST', {
         hospital: form.hospital, bloodGroup: form.bloodGroup, units: Number(form.units), urgency: form.urgency,
         radiusKm: Number(form.radiusKm), expiresInHours: Number(form.expiresInHours), notes: form.notes || null,
@@ -99,29 +102,28 @@ function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
   };
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2 className="card-title">New request</h2>
-      <div className="form-group"><label htmlFor="req-hospital" className="form-label">Hospital</label><input id="req-hospital" required maxLength={200} className="form-input" value={form.hospital} onChange={set('hospital')} /></div>
-      <div className="form-group">
-        <label htmlFor="req-location" className="form-label">Hospital location</label>
-        <input id="req-location" className="form-input" placeholder="Area and city (defaults to the hospital name)" value={form.location} onChange={set('location')} />
-        <button type="button" className="link-button" onClick={locator.locate}>Use my current location</button>
-        {locator.status && <p className="field-hint" role="status">{locator.status}</p>}
+    <form className="card form" onSubmit={submit}>
+      <h2 className="h3">New request</h2>
+      <div className="field"><label htmlFor="req-hospital">Hospital</label><input id="req-hospital" className="input" required maxLength={200} value={form.hospital} onChange={set('hospital')} /></div>
+      <div className="field">
+        <label htmlFor="req-location">Hospital location</label>
+        <div className="input-row">
+          <input id="req-location" className="input" placeholder="Area and city, if not in the name" value={form.location} onChange={set('location')} />
+          <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={locator.locate}><Icon name="locate" /></button>
+        </div>
+        {locator.status && <p className="hint" role="status">{locator.status}</p>}
       </div>
-      <div className="form-row">
-        <div className="form-group"><label htmlFor="req-group" className="form-label">Blood group</label>
-          <BloodGroupSelect id="req-group" required className="form-input" placeholder="Select" value={form.bloodGroup} onChange={v => setForm({ ...form, bloodGroup: v })} /></div>
-        <div className="form-group"><label htmlFor="req-units" className="form-label">Units</label><input id="req-units" type="number" min={1} max={20} required className="form-input" value={form.units} onChange={set('units')} /></div>
+      <TypePicker name="req-type" legend="Blood type needed" value={form.bloodGroup} onChange={v => setForm({ ...form, bloodGroup: v })} required />
+      <Segmented name="req-urgency" legend="Urgency" value={form.urgency} onChange={v => setForm({ ...form, urgency: v })}
+        options={URGENCIES.map(u => ({ value: u, label: u }))} />
+      <div className="row">
+        <div className="field"><label htmlFor="req-units">Units</label><input id="req-units" className="input" type="number" min={1} max={20} required value={form.units} onChange={set('units')} /></div>
+        <div className="field"><label htmlFor="req-radius">Radius, km</label><input id="req-radius" className="input" type="number" min={1} max={200} required value={form.radiusKm} onChange={set('radiusKm')} /></div>
+        <div className="field"><label htmlFor="req-expiry">Open for, hours</label><input id="req-expiry" className="input" type="number" min={1} max={168} required value={form.expiresInHours} onChange={set('expiresInHours')} /></div>
       </div>
-      <div className="form-row">
-        <div className="form-group"><label htmlFor="req-urgency" className="form-label">Urgency</label>
-          <select id="req-urgency" className="form-input" value={form.urgency} onChange={set('urgency')}>{URGENCIES.map(u => <option key={u}>{u}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="req-radius" className="form-label">Radius (km)</label><input id="req-radius" type="number" min={1} max={200} required className="form-input" value={form.radiusKm} onChange={set('radiusKm')} /></div>
-        <div className="form-group"><label htmlFor="req-expiry" className="form-label">Expires in (h)</label><input id="req-expiry" type="number" min={1} max={168} required className="form-input" value={form.expiresInHours} onChange={set('expiresInHours')} /></div>
-      </div>
-      <div className="form-group"><label htmlFor="req-notes" className="form-label">Notes for donors (optional)</label><textarea id="req-notes" maxLength={1000} rows={3} className="form-input" value={form.notes} onChange={set('notes')} /></div>
-      {error && <div className="error-message" role="alert">{error}</div>}
-      <button type="submit" className="btn-primary w-full" disabled={busy}>{busy ? 'Posting…' : 'Post request & alert donors'}</button>
+      <div className="field"><label htmlFor="req-notes">Notes for donors (optional)</label><textarea id="req-notes" className="input" maxLength={1000} rows={3} value={form.notes} onChange={set('notes')} /></div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Posting…' : 'Post request and alert donors'}</button>
     </form>
   );
 }
@@ -134,38 +136,38 @@ function RequestPanel({ id, onChanged }: { id: number; onChanged(): void }) {
   useRefresh(load);
 
   const close = async (fulfilled: boolean) => {
-    try {
-      await api(`/api/requests/${id}/close`, 'POST', { fulfilled });
-      load();
-      onChanged();
-    } catch (e) {
-      setError(errorText(e));
-    }
+    try { await api(`/api/requests/${id}/close`, 'POST', { fulfilled }); load(); onChanged(); }
+    catch (e) { setError(errorText(e)); }
   };
 
-  if (!detail) return error ? <div className="error-message" role="alert">{error}</div> : null;
+  if (!detail) return error ? <p className="error" role="alert">{error}</p> : null;
   return (
-    <div className="card">
-      <h2 className="card-title">{detail.hospital}: {detail.units} × {detail.bloodGroup}</h2>
-      <p className="field-hint">Posted {formatDateTime(detail.createdAt)} · expires {formatDateTime(detail.expiresAt)} · {detail.radiusKm} km radius</p>
-      {detail.notes && <p className="field-hint">{detail.notes}</p>}
-      {error && <div className="error-message" role="alert">{error}</div>}
-      {detail.responses.length === 0 && <p className="field-hint">No donors matched yet. Matching runs right after posting; widen the radius in a new request if none appear.</p>}
-      <ul className="response-list">
+    <section className={`card alert ${detail.urgency.toLowerCase()}`}>
+      <div className="alert-top">
+        <div>
+          <h2 className="h3">{detail.hospital}: {detail.units} × {detail.bloodGroup}</h2>
+          <p className="hint">Posted {formatDateTime(detail.createdAt)}. Open until {formatDateTime(detail.expiresAt)}, {detail.radiusKm} km radius.</p>
+        </div>
+        <span className={`urg ${detail.urgency.toLowerCase()}`}>{detail.urgency}</span>
+      </div>
+      {detail.notes && <p className="muted small">{detail.notes}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {detail.responses.length === 0 && <p className="muted">No donors matched yet. Matching runs right after posting. If none appear, post again with a wider radius.</p>}
+      <ul className="responses">
         {detail.responses.map((r, i) => (
           <li key={i}>
-            <span><strong>{r.donorName}</strong> · {r.bloodGroup}</span>
-            <span className={`status-${r.status.toLowerCase()}`}>{r.status}</span>
-            {r.phone && <span><a href={`tel:${r.phone}`} className="form-link">{r.phone}</a> · <a href={`mailto:${r.email}`} className="form-link">{r.email}</a></span>}
+            <span><b>{r.donorName}</b> <span className="muted">{r.bloodGroup}</span></span>
+            <span className={`st-${r.status.toLowerCase()}`}>{r.status === 'Notified' ? 'Alerted' : r.status}</span>
+            {r.phone && <span className="small"><a href={`tel:${r.phone}`}>{r.phone}</a>, <a href={`mailto:${r.email}`}>{r.email}</a></span>}
           </li>
         ))}
       </ul>
       {detail.status === 'Open' && (
-        <div className="request-actions">
-          <button className="btn-primary" onClick={() => close(true)}>Mark fulfilled</button>
-          <button className="btn-secondary" onClick={() => close(false)}>Cancel request</button>
+        <div className="actions">
+          <button className="btn btn-vital" onClick={() => close(true)}>Mark fulfilled</button>
+          <button className="btn btn-ghost" onClick={() => close(false)}>Cancel request</button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

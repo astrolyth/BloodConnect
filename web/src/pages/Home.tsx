@@ -1,70 +1,157 @@
-import { useEffect, useState } from 'react';
-import { api, type PublicStats } from '../api';
-import { HeroSearch } from '../components';
-import { Link } from '../router';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { animate, splitText, stagger, utils } from 'animejs';
+import { api, BLOOD_GROUPS, type DonorResult, type PublicStats } from '../api';
+import { Icon, TypePicker } from '../components';
+import { NightMap, reducedMotion } from '../map';
+import { Link, navigate } from '../router';
 
-const steps = [
-  { icon: 'search', title: '1. Search for Donors', text: 'Enter the blood group you need and your location. We include every compatible blood group, not only exact matches.',
-    path: 'M10 2a8 8 0 015.293 14.293l5.707 5.707a1 1 0 01-1.414 1.414l-5.707-5.707A8 8 0 1110 2zm0 2a6 6 0 100 12 6 6 0 000-12z' },
-  { icon: 'location', title: '2. View on Map', text: 'See donors near you with approximate distance and availability. Exact addresses stay private.',
-    path: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z' },
-  { icon: 'heart', title: '3. Request & Connect', text: 'Hospitals post an emergency request. Matching donors are alerted instantly and share contact details only when they accept.',
-    path: 'M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z' },
-];
+// Red-cell compatibility, mirrored from the server's Domain/BloodGroups.cs.
+const DONORS_FOR: Record<string, string[]> = {
+  'O-': ['O-'], 'O+': ['O-', 'O+'], 'A-': ['O-', 'A-'], 'A+': ['O-', 'O+', 'A-', 'A+'],
+  'B-': ['O-', 'B-'], 'B+': ['O-', 'O+', 'B-', 'B+'], 'AB-': ['O-', 'A-', 'B-', 'AB-'], 'AB+': [...BLOOD_GROUPS],
+};
+const ORDER = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
 
 export default function Home() {
   const [stats, setStats] = useState<PublicStats | null>(null);
-  useEffect(() => { api<PublicStats>('/api/stats').then(setStats, () => setStats(null)); }, []);
-  const show = (n: number | undefined) => (n === undefined ? '—' : n.toLocaleString());
+  const [donors, setDonors] = useState<DonorResult[]>([]);
+
+  useEffect(() => {
+    api<PublicStats>('/api/stats').then(setStats, () => setStats(null));
+    api<DonorResult[]>('/api/donors').then(setDonors, () => setDonors([]));
+  }, []);
 
   return (
     <>
-      <section className="hero-section-with-search">
-        <div className="hero-overlay">
-          <h1 className="hero-title">Save Lives Through Blood Donation</h1>
-          <p className="hero-subtitle">Connect with nearby blood donors instantly during emergencies. Fast, reliable, and life-saving.</p>
-          <HeroSearch />
+      <Hero stats={stats} donors={donors} />
+      <Compatibility />
+      <Journey />
+      <section className="section cta">
+        <div className="stack-sm">
+          <h2>Be reachable when it matters</h2>
+          <p className="lede">Register once. We only alert you when a hospital near you needs a blood type you can give, and only after you've waited long enough since your last donation.</p>
         </div>
-      </section>
-
-      <section className="section how-it-works-section">
-        <div className="container">
-          <h2 className="section-title">How BloodConnect Works</h2>
-          <p className="section-subtitle">Simple steps to save a life</p>
-          <div className="steps-grid">
-            {steps.map(s => (
-              <div className="step" key={s.icon}>
-                <div className={`step-icon ${s.icon}`}>
-                  <svg fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d={s.path} /></svg>
-                </div>
-                <h3 className="step-title">{s.title}</h3>
-                <p className="step-description">{s.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="stats-section">
-        <div className="container">
-          <div className="stats-grid">
-            <div className="stat-card"><div className="stat-number">{show(stats?.registeredDonors)}</div><div className="stat-label">Registered Donors</div></div>
-            <div className="stat-card"><div className="stat-number">{show(stats?.availableNow)}</div><div className="stat-label">Available to Donate Now</div></div>
-            <div className="stat-card"><div className="stat-number">{show(stats?.requestsFulfilled)}</div><div className="stat-label">Requests Fulfilled</div></div>
-          </div>
-        </div>
-      </section>
-
-      <section className="cta-section">
-        <div className="container text-center">
-          <h2 className="cta-title">Ready to Make a Difference?</h2>
-          <p className="cta-subtitle">Join our community of life-savers today and help those in need during emergencies.</p>
-          <div className="cta-buttons">
-            <Link to="/register" className="btn-secondary">Register as Donor</Link>
-            <Link to="/find" className="btn-secondary-outline">Find Blood Now</Link>
-          </div>
+        <div className="cta-actions">
+          <Link to="/register" className="btn btn-primary">Create a donor account</Link>
+          <Link to="/login" className="btn btn-ghost">Hospital staff log in</Link>
         </div>
       </section>
     </>
+  );
+}
+
+function Hero({ stats, donors }: { stats: PublicStats | null; donors: DonorResult[] }) {
+  const [type, setType] = useState('');
+  const [place, setPlace] = useState('');
+  const title = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const count = useRef<HTMLElement>(null);
+
+  // The page's single orchestrated moment, in step with the map's camera sweep.
+  useLayoutEffect(() => {
+    if (reducedMotion()) return;
+    const split = splitText(title.current!, { words: true });
+    const rest = [...body.current!.children];
+    utils.set(rest, { opacity: 0 });
+    animate(split.words, { opacity: [0, 1], translateY: ['0.45em', '0em'], filter: ['blur(8px)', 'blur(0px)'], delay: stagger(70, { start: 250 }), duration: 1100, ease: 'outExpo' });
+    animate(rest, { opacity: [0, 1], translateY: [18, 0], delay: stagger(90, { start: 800 }), duration: 900, ease: 'outExpo' });
+    return () => void split.revert();
+  }, []);
+
+  useEffect(() => {
+    if (!stats || !count.current) return;
+    if (reducedMotion()) return;
+    const counter = { value: 0 };
+    animate(counter, { value: stats.availableNow, duration: 1800, delay: 900, ease: 'outExpo', onUpdate: () => { count.current!.textContent = String(Math.round(counter.value)); } });
+  }, [stats]);
+
+  const find = (near = false) => {
+    const q = new URLSearchParams({ bloodGroup: type });
+    if (near) q.set('near', '1');
+    else if (place.trim()) q.set('location', place.trim());
+    navigate(`/find?${q}`);
+  };
+
+  return (
+    <section className="hero">
+      <div className="hero-map"><NightMap donors={donors} intro interactive={false} /></div>
+      <div className="hero-content">
+        <h1 ref={title} className="display">Someone near you can give blood tonight.</h1>
+        <div ref={body} className="stack">
+          <p className="lede">Search compatible donors around a hospital, or register so hospitals nearby can alert you when they need your blood type.</p>
+          <form className="panel hero-form" onSubmit={e => { e.preventDefault(); find(); }}>
+            <TypePicker name="hero-type" legend="Patient's blood type" value={type} onChange={setType} required />
+            <div className="field">
+              <label htmlFor="hero-place">Hospital or area</label>
+              <div className="input-row">
+                <input id="hero-place" className="input" placeholder="e.g. Dhaka Medical College" value={place} onChange={e => setPlace(e.target.value)} />
+                <button type="button" className="icon-btn" aria-label="Search near my current location" title="Near me" onClick={() => find(true)}>
+                  <Icon name="locate" />
+                </button>
+              </div>
+            </div>
+            <button type="submit" className="btn btn-primary btn-block">Find donors</button>
+          </form>
+          {stats && (
+            <p className="live" aria-live="polite">
+              <span className="live-dot" aria-hidden="true" />
+              <b><span ref={count}>{stats.availableNow}</span> donors</b> can give right now.
+              <span>{stats.registeredDonors} registered, {stats.requestsFulfilled} requests filled.</span>
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Compatibility() {
+  const [patient, setPatient] = useState('A-');
+  return (
+    <section className="section split" aria-labelledby="compat-title">
+      <div className="stack">
+        <h2 id="compat-title">Who can give to whom</h2>
+        <p className="lede">Choose a patient's blood type. The lit squares are every donor type that can give to them, and every one of them shows up in your search, not only exact matches.</p>
+        <p className="muted">O− can give to anyone. AB+ can receive from anyone.</p>
+      </div>
+      <div className="matrix" aria-describedby="compat-title">
+        <span />
+        <span className="axis">Donor's blood type</span>
+        <span className="col" aria-hidden="true" />
+        {ORDER.map(d => <span className="col" key={d}>{d}</span>)}
+        {ORDER.map(p => (
+          <Fragment key={p}>
+            <button className="rowhead" aria-pressed={p === patient} aria-label={`Patient ${p}`} onClick={() => setPatient(p)}>{p}</button>
+            {ORDER.map((d, i) => {
+              const ok = DONORS_FOR[p].includes(d);
+              return <span key={d} className={`cell ${ok ? 'ok' : ''} ${ok && p === patient ? 'on' : ''}`} style={{ '--i': i } as React.CSSProperties} title={`${d} donor to ${p} patient: ${ok ? 'compatible' : 'not compatible'}`} />;
+            })}
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Journey() {
+  const steps = [
+    ['A hospital posts a request', 'Blood type, how many units, how urgent, and how far to look.'],
+    ['We find who can give', 'Compatible type, marked available, past the waiting period since their last donation, inside the radius.'],
+    ['Donors get an alert', 'Instantly, in the app. Nobody\'s phone number is shared at this point.'],
+    ['A donor says yes', 'Only then does the hospital see that donor\'s phone and email. Every view is logged.'],
+  ];
+  return (
+    <section className="section" aria-labelledby="journey-title">
+      <h2 id="journey-title">How a request reaches a donor</h2>
+      <ol className="steps">
+        {steps.map(([title, text], i) => (
+          <li key={title}>
+            <span className="n">{i + 1}</span>
+            <h3>{title}</h3>
+            <p className="muted">{text}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

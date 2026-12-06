@@ -38,7 +38,9 @@ Built with **ASP.NET Core (.NET 10)**, **React + TypeScript**, and **Azure SQL**
 
 | Area | Choice |
 |---|---|
-| Front end | React 19 + TypeScript, built with Vite. Leaflet + OpenStreetMap for maps. Small built-in router (History API), no UI framework. |
+| Front end | React 19 + TypeScript, built with Vite. Own design system (`web/src/theme.css`, self-hosted Archivo font), no UI framework. Small built-in router (History API). |
+| Maps | MapLibre GL with free, keyless [OpenFreeMap](https://openfreemap.org) vector tiles, recoloured at runtime, with 3D buildings and an animated camera. Geocoding via OpenStreetMap Nominatim. |
+| Motion | [Motion](https://motion.dev) for interface transitions (menus, dialogs, lists, shared-layout pills), anime.js for the home-page headline sequence and counters. Both respect *reduce motion*. |
 | Back end | ASP.NET Core 10 minimal APIs, C#. Built-in validation (`AddValidation`), ProblemDetails errors. |
 | Layout | Modular monolith: Auth, Donors, Requests/Matching, Notifications, Dashboard, Admin as separate feature files in one deployable. |
 | Messaging | In-process `System.Threading.Channels` queue + `BackgroundService` (the "BloodRequestCreated → matching → notify" flow). |
@@ -123,7 +125,7 @@ dotnet test                         # 31 unit + integration tests; each run uses
 cd web && npm run e2e               # builds the app, starts it, runs Playwright (first time: npx playwright install chromium)
 ```
 
-Integration tests read the server from `BLOODCONNECT_TEST_SQL` (default: the compose database). E2E tests fake geolocation and block map tiles and geocoding, so they don't need the internet.
+Integration tests read the server from `BLOODCONNECT_TEST_SQL` (default: the compose database). E2E tests fake geolocation and block map tiles and geocoding, so they don't need the internet. The map needs WebGL; without it the page shows a text fallback and search still works.
 
 ## Running with Docker
 

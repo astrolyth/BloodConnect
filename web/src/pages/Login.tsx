@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { api, errorText, type Me } from '../api';
 import { homeFor, useAuth } from '../auth';
-import { HeroSearch } from '../components';
 import { Link, navigate } from '../router';
+import { AuthLayout } from './AuthLayout';
 
 export default function Login() {
   const { setMe } = useAuth();
@@ -18,7 +18,8 @@ export default function Login() {
     try {
       const me = await api<Me>('/api/auth/login', 'POST', { email, password });
       setMe(me);
-      navigate(homeFor(me));
+      const next = new URLSearchParams(location.search).get('next');
+      navigate(next?.startsWith('/') && !next.startsWith('//') ? next : homeFor(me)); // same-site paths only
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -27,33 +28,21 @@ export default function Login() {
   };
 
   return (
-    <section className="auth-page">
-      <div className="auth-hero-section">
-        <h1 className="hero-title">Save Lives Through Blood Donation</h1>
-        <p className="hero-subtitle">Connect with nearby blood donors instantly during emergencies. Fast, reliable, and life-saving.</p>
-        <HeroSearch />
-      </div>
-      <div className="auth-form-panel">
-        <div className="form-card">
-          <div className="form-header">
-            <h2 className="form-title">Login to Your Account</h2>
-            <p className="form-subtitle">Access your donor or hospital account</p>
-          </div>
-          <form className="auth-form" onSubmit={submit}>
-            <div className="form-group">
-              <label htmlFor="login-email" className="form-label">Email</label>
-              <input id="login-email" type="email" required autoComplete="email" placeholder="your.email@example.com" className="form-input" value={email} onChange={e => setEmail(e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label htmlFor="login-password" className="form-label">Password</label>
-              <input id="login-password" type="password" required autoComplete="current-password" placeholder="Enter your password" className="form-input" value={password} onChange={e => setPassword(e.target.value)} />
-            </div>
-            {error && <div className="error-message" role="alert">{error}</div>}
-            <button type="submit" className="btn-primary w-full" disabled={busy}>{busy ? 'Logging in…' : 'Login'}</button>
-            <p className="form-footer">Don't have an account? <Link to="/register" className="form-link">Register as a donor</Link></p>
-          </form>
+    <AuthLayout title="Log in" intro="For donors and hospital staff.">
+      <form className="form" onSubmit={submit}>
+        <div className="field">
+          <label htmlFor="login-email">Email</label>
+          <input id="login-email" className="input" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
         </div>
-      </div>
-    </section>
+        <div className="field">
+          <label htmlFor="login-password">Password</label>
+          <input id="login-password" className="input" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+      </form>
+      <p className="divider">New to BloodConnect?</p>
+      <Link to="/register" className="btn btn-ghost btn-block">Create a donor account</Link>
+    </AuthLayout>
   );
 }

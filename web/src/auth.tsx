@@ -37,7 +37,7 @@ export const homeFor = (me: Me) => (isStaff(me) ? '/requests' : '/profile');
 export function useRequireAuth(check: (me: Me) => boolean = () => true) {
   const { me, loading } = useAuth();
   useEffect(() => {
-    if (!loading && !me) navigate('/login', true);
+    if (!loading && !me) navigate(`/login?next=${encodeURIComponent(location.pathname)}`, true);
     else if (me && !check(me)) navigate('/', true);
   }, [loading, me]);
   return me && check(me) ? me : null;
