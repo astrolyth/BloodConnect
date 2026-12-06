@@ -109,7 +109,7 @@ function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
         <label htmlFor="req-location">Hospital location</label>
         <div className="input-row">
           <input id="req-location" className="input" placeholder="Area and city, if not in the name" value={form.location} onChange={set('location')} />
-          <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={locator.locate}><Icon name="locate" /></button>
+          <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={() => locator.locate(a => setForm(f => ({ ...f, location: a })))}><Icon name="locate" /></button>
         </div>
         {locator.status && <p className="hint" role="status">{locator.status}</p>}
       </div>

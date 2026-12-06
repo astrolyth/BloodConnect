@@ -157,7 +157,7 @@ function EditForm({ me, onSaved, onCancel }: { me: Me; onSaved(me: Me): void; on
         <label htmlFor="edit-address">Where you live</label>
         <div className="input-row">
           <input id="edit-address" className="input" required maxLength={300} {...field('address')} />
-          <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={locator.locate}><Icon name="locate" /></button>
+          <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}><Icon name="locate" /></button>
         </div>
         {locator.status && <p className="hint" role="status">{locator.status}</p>}
       </div>

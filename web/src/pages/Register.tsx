@@ -52,7 +52,7 @@ export default function Register() {
           <label htmlFor="reg-address">Where you live</label>
           <div className="input-row">
             <input id="reg-address" className="input" required maxLength={300} autoComplete="street-address" placeholder="Area and city" {...field('address')} />
-            <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={locator.locate}>
+            <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}>
               <Icon name="locate" />
             </button>
           </div>

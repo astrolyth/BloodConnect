@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 test.beforeEach(async ({ page }) => {
   // Keep tests offline: no map tiles, no geocoding (geolocation is faked in the config).
   await page.route('https://tiles.openfreemap.org/**', route => route.abort());
-  await page.route('https://nominatim.openstreetmap.org/**', route => route.fulfill({ json: [{ lat: '23.78', lon: '90.40' }] }));
+  await page.route('https://nominatim.openstreetmap.org/search**', route => route.fulfill({ json: [{ lat: '23.78', lon: '90.40' }] }));
+  await page.route('https://nominatim.openstreetmap.org/reverse**', route =>
+    route.fulfill({ json: { display_name: 'Gulshan Avenue, Gulshan 2, Dhaka, Bangladesh', address: { road: 'Gulshan Avenue', suburb: 'Gulshan 2', city: 'Dhaka' } } }));
 });
 
 test('donor registers, goes unavailable, and appears in search without contact details', async ({ page }) => {
@@ -15,9 +17,9 @@ test('donor registers, goes unavailable, and appears in search without contact d
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Phone').fill(phone);
   await page.getByRole('radio', { name: 'O-', exact: true }).check();
-  await page.getByLabel('Where you live').fill('Gulshan, Dhaka');
   await page.getByRole('button', { name: 'Use my current location' }).click();
   await expect(page.getByText('Using your current location.')).toBeVisible();
+  await expect(page.getByLabel('Where you live')).toHaveValue('Gulshan Avenue, Gulshan 2, Dhaka');
   await page.getByLabel('Password').fill('password123');
   await page.getByRole('button', { name: 'Create donor account' }).click();
 

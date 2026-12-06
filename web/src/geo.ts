@@ -26,15 +26,36 @@ export async function geocode(query: string): Promise<Point | null> {
   }
 }
 
+type Address = Partial<Record<'road' | 'neighbourhood' | 'suburb' | 'quarter' | 'city_district' | 'city' | 'town' | 'village' | 'county' | 'state', string>>;
+
+/** Coordinates to a short readable place ("Gulshan 2, Dhaka"); null if the lookup fails. */
+export async function reverseGeocode({ lat, lng }: Point): Promise<string | null> {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=17&addressdetails=1&lat=${lat}&lon=${lng}`);
+    if (!res.ok) return null;
+    const hit = (await res.json()) as { display_name?: string; address?: Address };
+    const a = hit.address ?? {};
+    const parts = [a.road, a.neighbourhood ?? a.quarter ?? a.suburb, a.city_district, a.city ?? a.town ?? a.village ?? a.county]
+      .filter((x, i, all): x is string => !!x && all.indexOf(x) === i);
+    return parts.length ? parts.join(', ') : hit.display_name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A "use my location" button's state, plus a resolver that falls back to geocoding the typed address. */
 export function useLocator() {
   const [point, setPoint] = useState<Point | null>(null);
   const [status, setStatus] = useState('');
-  const locate = async () => {
+  /** Gets the device position, then passes its street address to `onAddress` so the form field shows where it is. */
+  const locate = async (onAddress?: (address: string) => void) => {
     setStatus('Getting your location…');
     try {
-      setPoint(await currentPosition());
+      const here = await currentPosition();
+      setPoint(here);
       setStatus('Using your current location.');
+      const address = onAddress && await reverseGeocode(here);
+      if (address) onAddress(address);
     } catch (e) {
       setStatus((e as Error).message);
     }
