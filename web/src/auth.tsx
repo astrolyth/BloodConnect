@@ -1,5 +1,6 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { api, type Me } from './api';
+import { disablePush } from './push';
 import { navigate } from './router';
 
 interface Auth {
@@ -20,6 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = async () => {
+    await disablePush(); // needs the session, so before logging out
     await api('/api/auth/logout', 'POST');
     setMe(null);
     navigate('/');

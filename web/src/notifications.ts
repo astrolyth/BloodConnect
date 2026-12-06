@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import type { Me } from './api';
+import { t } from './i18n';
 
 const REFRESH = 'bloodconnect:refresh';
 
@@ -18,7 +19,7 @@ export function useNotifications(me: Me | null) {
       .build();
 
     connection.on('requestCreated', (r: { hospital: string; bloodGroup: string; urgency: string }) => {
-      setToast(`${r.urgency} request: ${r.bloodGroup} blood needed at ${r.hospital}. Open your profile to respond.`);
+      setToast(t('{urgency} request: {type} blood needed at {hospital}. Open your profile to respond.', { urgency: t(r.urgency), type: r.bloodGroup, hospital: r.hospital }));
       refresh();
     });
     connection.on('responseUpdated', refresh);

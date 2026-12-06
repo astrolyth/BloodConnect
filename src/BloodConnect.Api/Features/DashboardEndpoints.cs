@@ -6,7 +6,7 @@ namespace BloodConnect.Api.Features;
 
 public record RequestRow(
     int Id, string Hospital, string BloodGroup, int Units, Urgency Urgency, RequestStatus Status,
-    DateTime CreatedAt, DateTime ExpiresAt, int Notified, int Accepted, int Declined);
+    DateTime CreatedAt, DateTime ExpiresAt, int Notified, int Accepted, int Declined, int Donated);
 
 public record Dashboard(int OpenRequests, double FillRate, double? AvgResponseMinutes, List<RequestRow> Requests);
 
@@ -30,8 +30,9 @@ public static class DashboardEndpoints
             .OrderByDescending(r => r.CreatedAt)
             .Select(r => new RequestRow(r.Id, r.Hospital, r.BloodGroup, r.Units, r.Urgency, r.Status, r.CreatedAt, r.ExpiresAt,
                 r.Responses.Count(),
-                r.Responses.Count(x => x.Status == ResponseStatus.Accepted),
-                r.Responses.Count(x => x.Status == ResponseStatus.Declined)))
+                r.Responses.Count(x => x.Status == ResponseStatus.Accepted || x.Status == ResponseStatus.Donated), // donated donors had accepted
+                r.Responses.Count(x => x.Status == ResponseStatus.Declined),
+                r.Responses.Count(x => x.Status == ResponseStatus.Donated)))
             .ToListAsync();
 
         var responseTimes = await requests.SelectMany(r => r.Responses)

@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using System.Threading.RateLimiting;
 using BloodConnect.Api.Data;
 using BloodConnect.Api.Domain;
 using BloodConnect.Api.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,7 +22,8 @@ builder.Services.AddIdentity<AppUser, IdentityRole>(o =>
         o.Password.RequireUppercase = false;
         o.User.RequireUniqueEmail = true;
     })
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders(); // email confirmation and password reset tokens
 
 builder.Services.ConfigureApplicationCookie(o =>
 {
@@ -42,8 +45,34 @@ builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.Configure<DonationOptions>(builder.Configuration.GetSection("Donation"));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.Configure<EscalationOptions>(builder.Configuration.GetSection("Escalation"));
+if (string.IsNullOrWhiteSpace(builder.Configuration["Email:Smtp:Host"])) builder.Services.AddSingleton<IMailer, LogMailer>();
+else builder.Services.AddSingleton<IMailer, SmtpMailer>();
+
+builder.Services.AddHttpClient(nameof(WebPush), c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<WebPush>();
 builder.Services.AddSingleton(Channel.CreateUnbounded<BloodRequestCreated>());
 builder.Services.AddHostedService<MatchingWorker>();
+builder.Services.AddSingleton<EscalationWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EscalationWorker>());
+
+// App Service terminates TLS in front of the app: take the client IP (for rate limits) and https (for Secure cookies)
+// from the one hop it adds. ForwardLimit = 1 ignores anything the client wrote into those headers itself.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.ForwardLimit = 1;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(RateLimits.Email, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.Identity?.IsAuthenticated == true ? ctx.User.UserId() : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+});
 
 var app = builder.Build();
 
@@ -53,11 +82,13 @@ await using (var scope = app.Services.CreateAsyncScope())
     await Seed.RunAsync(scope.ServiceProvider, app.Configuration);
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 var api = app.MapGroup("/api");
 api.MapAuth();
@@ -65,6 +96,7 @@ api.MapDonors();
 api.MapRequests();
 api.MapDashboard();
 api.MapAdmin();
+api.MapPush();
 app.MapHub<NotificationHub>("/hubs/notifications");
 
 app.MapFallback("/api/{**rest}", () => Results.NotFound());

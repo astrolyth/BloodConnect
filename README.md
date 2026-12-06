@@ -32,6 +32,12 @@ Built with **ASP.NET Core (.NET 10)**, **React + TypeScript**, and **Azure SQL**
 | **Privacy by design** | Public search shows first name + last initial, distance rounded to whole km, and map pins rounded to ~1 km. Phone and email are never in search results; a coordinator sees them only for donors who **accepted** that coordinator's request. |
 | **Audit log** | Every search, contact reveal, contact share, user-list view and role change is recorded (who, what, when, JSON details), visible to admins. |
 | **Coordinator dashboard** | Open requests, fill rate (requests where accepted donors covered the units) and average donor response time over the last 30 days. |
+| **Alerts with the app closed** | Donors turn on *Alerts on this device* and get a phone/desktop notification for new requests, via Web Push. The push is empty: the browser's service worker fetches the details from our API, so nothing about the request passes through Google, Apple or Mozilla. VAPID keys are generated once and stored in the database. |
+| **Donation log** | The coordinator taps *Record donation* for a donor who gave blood. That starts the donor's waiting period (they drop out of matching by themselves), adds it to their donation history, and closes the request once enough units are donated. |
+| **Live coordinator map** | The request view shows the hospital, the search radius and accepted donors (at ~1 km precision) on the 3D map, updating live as donors respond. |
+| **Escalation** | If a Critical request is still short of accepted donors after 15 minutes (Urgent: 60), the radius doubles, up to 100 km, and only the newly reached donors are alerted. |
+| **Email confirmation and password reset** | ASP.NET Identity tokens, sent over any SMTP relay. Unconfirmed donors are hidden from search and matching (stops fake sign-ups). Forgot-password never reveals whether an email is registered, and both email endpoints are rate-limited. |
+| **Bangla** | Every screen in English or Bangla (switch in the top bar, remembered per browser), with Bangla digits and dates, Bangla place names on the map, and Bangla push notifications. |
 | **Roles** | `Donor` (everyone who registers), `Coordinator` (posts requests), `Admin` (promotes coordinators, reads the audit log). |
 
 ## Tech stack
@@ -40,6 +46,7 @@ Built with **ASP.NET Core (.NET 10)**, **React + TypeScript**, and **Azure SQL**
 |---|---|
 | Front end | React 19 + TypeScript, built with Vite. Own design system (`web/src/theme.css`, self-hosted Archivo font), no UI framework. Small built-in router (History API). |
 | Maps | MapLibre GL with free, keyless [OpenFreeMap](https://openfreemap.org) vector tiles, recoloured at runtime, with 3D buildings and an animated camera. Geocoding via OpenStreetMap Nominatim. |
+| Languages | Own 40-line `t()` helper (`web/src/i18n.ts`) with the English text as the key and a Bangla dictionary beside it; no i18n library. |
 | Motion | [Motion](https://motion.dev) for interface transitions (menus, dialogs, lists, shared-layout pills), anime.js for the home-page headline sequence and counters. Both respect *reduce motion*. |
 | Back end | ASP.NET Core 10 minimal APIs, C#. Built-in validation (`AddValidation`), ProblemDetails errors. |
 | Layout | Modular monolith: Auth, Donors, Requests/Matching, Notifications, Dashboard, Admin as separate feature files in one deployable. |
@@ -77,11 +84,13 @@ src/BloodConnect.Api/
   Program.cs                 # services, auth, middleware, endpoint mapping
   Domain/                    # pure rules: blood groups, geo, eligibility, privacy
   Data/                      # entities, DbContext, seed, EF migrations
-  Features/                  # endpoints per module + SignalR hub + matching worker
+  Features/                  # endpoints per module, SignalR hub, matching + escalation workers, Web Push, email
   wwwroot/                   # React build output (git-ignored)
 tests/BloodConnect.Tests/    # MSTest: domain unit tests + API integration tests
 web/                         # React + TypeScript (Vite)
-  src/pages/                 # Home, Login, Register, FindDonor, Profile, Requests, Admin
+  src/pages/                 # Home, Login, Register, Account (confirm/forgot/reset), FindDonor, Profile, Requests, Admin
+  src/i18n.ts, i18n-bn.ts    # language switch + Bangla text
+  public/sw.js               # service worker: shows push alerts (no caching)
   e2e/                       # Playwright tests
 infra/main.bicep             # Azure resources (free tiers)
 azure-pipelines.yml          # CI/CD
@@ -112,6 +121,8 @@ cd web && npm install && npm run dev
 
 Or skip step 4: `cd web && npm run build` writes the app into `wwwroot`, and `dotnet run` serves everything at http://localhost:5080.
 
+**Email locally:** with no SMTP host configured, the app prints each email (confirmation and reset links) to the `dotnet run` console, and donors don't have to confirm in Development. To send real email, set `Email:Smtp:*` and `Email:From` with `dotnet user-secrets`.
+
 **Making a coordinator:** register a normal account, sign in as the admin, open **Admin**, and change that user's role to `Coordinator`. The user is signed out within a minute and gets the new role at their next login.
 
 **Apple Silicon:** SQL Server has no arm64 image; Docker Desktop runs it under emulation (enable *Use Rosetta* in Docker settings if it fails to start).
@@ -121,7 +132,7 @@ Or skip step 4: `cd web && npm run build` writes the app into `wwwroot`, and `do
 ```bash
 docker compose up -d --wait db      # tests need a real SQL Server
 
-dotnet test                         # 31 unit + integration tests; each run uses its own throwaway database
+dotnet test                         # 37 unit + integration tests; each run uses its own throwaway database
 cd web && npm run e2e               # builds the app, starts it, runs Playwright (first time: npx playwright install chromium)
 ```
 
@@ -153,6 +164,10 @@ The image is a single container (React build + API) on `mcr.microsoft.com/dotnet
 4. Adjust `resourceGroup`, `location` and `adminEmail` at the top of `azure-pipelines.yml`.
 5. Run the pipeline. On `main`, it provisions everything with Bicep (idempotent) and deploys. The site URL is printed by the Bicep step and shown in the App Service resource.
 
+**Email (optional).** Set `smtpHost`, `smtpUser` and `emailFrom` at the top of `azure-pipelines.yml` and add a secret `smtpPassword` variable. Any SMTP relay works; [Azure Communication Services](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/send-email-smtp) has an SMTP endpoint and a free Azure-managed sender domain. Without SMTP the site works, but donors aren't asked to confirm their email and password reset emails aren't sent.
+
+**Push notifications** need nothing extra: the key pair is created in the database on first use. They work in Chrome, Edge, Firefox and Safari on desktop and Android; on iPhone only after *Add to Home Screen*.
+
 Pull requests run build + all tests but don't deploy. Track work in **Azure Boards** (user stories, sprints) and link them from commits with `AB#<id>`.
 
 ## API
@@ -163,6 +178,10 @@ All endpoints are under `/api`. Errors are [ProblemDetails](https://www.rfc-edit
 |---|---|---|---|
 | POST | `/auth/register` | anyone | Create donor account, sign in |
 | POST | `/auth/login` · `/auth/logout` | anyone | Cookie sign-in / sign-out |
+| POST | `/auth/confirm` | anyone | Confirm email with the token from the email link |
+| POST | `/auth/forgot` · `/auth/reset` | anyone | Send a reset link (always 204, rate-limited) / set a new password with its token |
+| POST | `/auth/confirm/resend` | signed in | Send the confirmation email again (rate-limited) |
+| GET | `/auth/donations` | signed in | The donor's recorded donations |
 | GET | `/auth/me` | signed in | Current profile, roles, eligibility date |
 | PUT | `/auth/availability` · `/auth/profile` | signed in | Update availability / profile |
 | GET | `/donors?bloodGroup=&lat=&lng=&radiusKm=&availability=` | anyone | Privacy-safe compatible donor search |
@@ -170,11 +189,14 @@ All endpoints are under `/api`. Errors are [ProblemDetails](https://www.rfc-edit
 | POST | `/requests` | coordinator | Post an emergency request |
 | GET | `/requests/{id}` | coordinator (owner) | Request with responses; contact shown for accepted donors |
 | POST | `/requests/{id}/close` | coordinator (owner) | Mark fulfilled or cancelled |
+| POST | `/requests/{id}/responses/{responseId}/donated` | coordinator (owner) | Record that an accepted donor gave blood |
 | GET | `/requests/inbox` | signed in | Open requests this donor was matched to |
 | POST | `/requests/{id}/respond` | matched donor | Accept or decline |
 | GET | `/dashboard` | coordinator | Stats + request list (admins see all) |
 | GET · PUT | `/admin/users` · `/admin/users/{id}/role` | admin | List users / change role |
 | GET | `/admin/audit?take=` | admin | Latest audit events |
+| GET | `/push/key` | anyone | Web Push public key (VAPID) |
+| POST | `/push/subscribe` · `/push/unsubscribe` | signed in | Register / remove this browser's push endpoint (browser push services only) |
 
 SignalR hub: `/hubs/notifications` (signed in). Server → client events: `requestCreated`, `responseUpdated`.
 
@@ -185,6 +207,11 @@ SignalR hub: `/hubs/notifications` (signed in). Server → client events: `reque
 | `ConnectionStrings:Default` | none | SQL Server / Azure SQL connection string |
 | `Admin:Email`, `Admin:Password` | none | First admin, created at startup if missing |
 | `Donation:WaitingPeriodDays` | `56` | Days after a donation before a donor is matched again |
+| `App:BaseUrl` | none | Public address used in email links. Required outside Development (set by Bicep and compose) |
+| `Email:RequireConfirmed` | `true` (`false` in Development) | Hide unconfirmed donors from search and matching |
+| `Email:From`, `Email:Smtp:Host`, `Port`, `User`, `Password`, `EnableSsl` | none, `587`, `true` | SMTP relay. Without a host, emails are only logged |
+| `Escalation:CriticalAfterMinutes`, `UrgentAfterMinutes`, `MaxRadiusKm` | `15`, `60`, `100` | When and how far requests widen automatically |
+| `Push:Subject` | admin email | Contact sent to push services with each notification (`mailto:` or `https:`) |
 
 Environment variables use `__` for `:` (e.g. `ConnectionStrings__Default`).
 
@@ -197,4 +224,6 @@ Environment variables use `__` for `:` (e.g. `ConnectionStrings__Default`).
 | SQL container exits immediately on a Mac | Docker Desktop → Settings → General → enable *Use Rosetta for x86/amd64 emulation* |
 | `/api/...` returns 401 in the Vite dev server | Start the API too (`dotnet run`); the dev server only proxies |
 | Donor never gets matched | They need a location on their profile, must be marked Available, and must be past the waiting period |
+| No confirmation email arrives | Without `Email:Smtp:Host` emails are only logged (the link is in the console in Development). Check the SMTP settings and the sender domain |
+| "Alerts on this device" is greyed out | The browser has no Web Push (iPhone: add the site to the home screen first) or the site isn't on HTTPS/localhost |
 | First request on Azure is slow | Free App Service sleeps when idle and Azure SQL auto-pauses; both wake on the first request |

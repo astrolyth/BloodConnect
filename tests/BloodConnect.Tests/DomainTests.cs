@@ -95,7 +95,7 @@ public sealed class PrivacyTests
 public sealed class FillRateTests
 {
     static RequestRow Row(int units, int accepted) =>
-        new(1, "H", "A+", units, Urgency.Normal, RequestStatus.Open, DateTime.UtcNow, DateTime.UtcNow, 5, accepted, 0);
+        new(1, "H", "A+", units, Urgency.Normal, RequestStatus.Open, DateTime.UtcNow, DateTime.UtcNow, 5, accepted, 0, 0);
 
     [TestMethod]
     public void No_requests_is_zero() => Assert.AreEqual(0, DashboardEndpoints.FillRate([]));

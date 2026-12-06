@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BLOOD_GROUPS } from './api';
 import { isAdmin, isStaff, useAuth } from './auth';
+import { getLang, setLang, t } from './i18n';
 import { navigate } from './router';
 
 export const spring = { type: 'spring', stiffness: 520, damping: 38 } as const;
@@ -48,7 +49,7 @@ export function TypePicker({ name, legend, value, onChange, required, allowAny }
           <label className="type" key={g || 'any'}>
             <input type="radio" name={name} value={g} checked={value === g} required={required} onChange={() => onChange(g)} />
             {value === g && <motion.span layoutId={`${name}-pill`} className="type-pill" transition={spring} />}
-            {g || 'Any'}
+            {g || t('Any')}
           </label>
         ))}
       </div>
@@ -123,17 +124,17 @@ export function AccountMenu() {
 
   const items: MenuItem[] = me
     ? [
-        { label: 'Your profile', icon: 'user', run: go('/profile') },
-        ...(isStaff(me) ? [{ label: 'Hospital requests', icon: 'pulse', run: go('/requests') } as const] : []),
-        ...(isAdmin(me) ? [{ label: 'Admin', icon: 'shield', run: go('/admin') } as const] : []),
-        { label: 'Find donors', icon: 'search', run: go('/find'), mobileOnly: true },
+        { label: t('Your profile'), icon: 'user', run: go('/profile') },
+        ...(isStaff(me) ? [{ label: t('Hospital requests'), icon: 'pulse', run: go('/requests') } as const] : []),
+        ...(isAdmin(me) ? [{ label: t('Admin'), icon: 'shield', run: go('/admin') } as const] : []),
+        { label: t('Find donors'), icon: 'search', run: go('/find'), mobileOnly: true },
         'sep',
-        { label: 'Log out', icon: 'logout', run: () => void logout(), danger: true },
+        { label: t('Log out'), icon: 'logout', run: () => void logout(), danger: true },
       ]
     : [
-        { label: 'Log in', icon: 'login', run: go('/login') },
-        { label: 'Create donor account', icon: 'plus', run: go('/register') },
-        { label: 'Find donors', icon: 'search', run: go('/find'), mobileOnly: true },
+        { label: t('Log in'), icon: 'login', run: go('/login') },
+        { label: t('Create donor account'), icon: 'plus', run: go('/register') },
+        { label: t('Find donors'), icon: 'search', run: go('/find'), mobileOnly: true },
       ];
 
   const close = (refocus = true) => {
@@ -168,7 +169,7 @@ export function AccountMenu() {
     <div className="acct" ref={root}>
       <button ref={button} className={`acct-btn ${me ? '' : 'anon'}`} aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         {me ? <span className="avatar" aria-hidden="true">{me.name.charAt(0).toUpperCase() || '?'}</span> : <Icon name="user" className="chev" />}
-        <span>{me ? me.name.split(' ')[0] : 'Account'}</span>
+        <span>{me ? me.name.split(' ')[0] : t('Account')}</span>
         <Icon name="chevron" className="chev" />
       </button>
 
@@ -177,7 +178,7 @@ export function AccountMenu() {
           <>
             <motion.div className="menu-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => close(false)} />
             <motion.div
-              role="menu" aria-label="Account" className="menu" onKeyDown={onMenuKey} onMouseLeave={() => setActive(null)}
+              role="menu" aria-label={t('Account')} className="menu" onKeyDown={onMenuKey} onMouseLeave={() => setActive(null)}
               initial={{ opacity: 0, scale: 0.96, y: -6 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97, y: -4 }} transition={spring}
             >
               {me ? (
@@ -186,7 +187,7 @@ export function AccountMenu() {
                   <div><b>{me.name}</b><span>{me.email}</span></div>
                 </div>
               ) : (
-                <div className="menu-id"><span className="muted small">Donors and hospital staff sign in here.</span></div>
+                <div className="menu-id"><span className="muted small">{t('Donors and hospital staff sign in here.')}</span></div>
               )}
               <div className="menu-sep" />
               {items.map((it, i) =>
@@ -210,5 +211,16 @@ export function AccountMenu() {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** Shows the other language in its own script, so a reader who can't read the current one still finds it. */
+export function LangSwitch() {
+  const bn = getLang() === 'bn';
+  return (
+    <button type="button" className="lang-btn" lang={bn ? 'en' : 'bn'} onClick={() => setLang(bn ? 'en' : 'bn')}
+      aria-label={bn ? 'Switch to English' : 'বাংলায় দেখুন'}>
+      {bn ? 'English' : 'বাংলা'}
+    </button>
   );
 }

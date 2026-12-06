@@ -28,7 +28,8 @@
   --r-md: 14px;
   --r-lg: 22px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --font: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  /* Archivo has no Bengali glyphs; the browser takes those from the first Bengali face it finds. */
+  --font: 'Archivo', 'Noto Sans Bengali', 'Nirmala UI', 'Bangla Sangam MN', 'Kohinoor Bangla', ui-sans-serif, system-ui, sans-serif;
   --gutter: clamp(1rem, 4vw, 3rem);
   color-scheme: dark;
 }
@@ -363,3 +364,18 @@ legend { padding: 0; margin-bottom: 0.4rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
+
+/* ---------- language ---------- */
+.lang-btn { margin-left: auto; margin-right: 0.6rem; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--haze); background: none; border: 1px solid transparent; border-radius: 999px; padding: 0.4rem 0.8rem; cursor: pointer; }
+.lang-btn:hover { color: var(--moon); border-color: var(--line-strong); }
+/* Bengali conjuncts and vowel signs need air: no negative tracking, taller lines, no width axis. */
+:lang(bn) :is(.display, .h1, .h2, h1, h2, h3, .h3, .big, .tile b) { letter-spacing: 0; line-height: 1.3; font-stretch: 100%; }
+:lang(bn) body { line-height: 1.7; }
+.lang-btn + .acct { margin-left: 0; }
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.label-row > label { font-size: 0.875rem; font-weight: 600; }
+.banner { margin-bottom: 1.5rem; }
+.panel-map { position: relative; height: 18rem; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--line); }
+.map-key { position: absolute; left: 0.75rem; top: 0.75rem; z-index: 2; font-size: 0.8125rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(10, 15, 36, 0.8); color: var(--moon); }
+.btn-sm { padding: 0.35rem 0.8rem; font-size: 0.8125rem; }
+.st-donated { color: var(--vital); font-weight: 700; }

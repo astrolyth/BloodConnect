@@ -26,7 +26,8 @@ public class AppUser : IdentityUser
 
 public enum Urgency { Normal, Urgent, Critical }
 public enum RequestStatus { Open, Fulfilled, Cancelled }
-public enum ResponseStatus { Notified, Accepted, Declined }
+/// <summary>Donated is set by the coordinator once an accepted donor has actually given blood.</summary>
+public enum ResponseStatus { Notified, Accepted, Declined, Donated }
 
 public class BloodRequest
 {
@@ -44,6 +45,9 @@ public class BloodRequest
     public DateTime ExpiresAt { get; set; }
     public RequestStatus Status { get; set; }
     public string? Notes { get; set; }
+    /// <summary>How many times the radius was widened automatically because too few donors accepted.</summary>
+    public int Escalations { get; set; }
+    public DateTime? LastEscalatedAt { get; set; }
     public List<RequestResponse> Responses { get; set; } = [];
 }
 
@@ -58,6 +62,23 @@ public class RequestResponse
     public ResponseStatus Status { get; set; }
     public DateTime NotifiedAt { get; set; }
     public DateTime? RespondedAt { get; set; }
+    public DateTime? DonatedAt { get; set; }
+}
+
+/// <summary>A browser's Web Push endpoint. Pushes carry no payload, so no encryption keys are stored.</summary>
+public class PushSubscription
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>Small key/value store for values the app generates once, such as the Web Push (VAPID) key pair.</summary>
+public class AppSetting
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
 }
 
 /// <summary>Append-only record of every access to donor data. Details is free-form JSON.</summary>

@@ -1,14 +1,15 @@
 import { useState } from 'react';
+import { t } from './i18n';
 
 export type Point = { lat: number; lng: number };
 export const DHAKA: Point = { lat: 23.8103, lng: 90.4125 };
 
 export function currentPosition(): Promise<Point> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('This browser cannot share its location. Type an address instead.'));
+    if (!navigator.geolocation) return reject(new Error(t('This browser cannot share its location. Type an address instead.')));
     navigator.geolocation.getCurrentPosition(
       p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => reject(new Error('Could not get your location. Allow location access or type an address.')),
+      () => reject(new Error(t('Could not get your location. Allow location access or type an address.'))),
       { timeout: 10_000 },
     );
   });
@@ -49,11 +50,11 @@ export function useLocator() {
   const [status, setStatus] = useState('');
   /** Gets the device position, then passes its street address to `onAddress` so the form field shows where it is. */
   const locate = async (onAddress?: (address: string) => void) => {
-    setStatus('Getting your location…');
+    setStatus(t('Getting your location…'));
     try {
       const here = await currentPosition();
       setPoint(here);
-      setStatus('Using your current location.');
+      setStatus(t('Using your current location.'));
       const address = onAddress && await reverseGeocode(here);
       if (address) onAddress(address);
     } catch (e) {

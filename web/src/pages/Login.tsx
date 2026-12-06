@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, errorText, type Me } from '../api';
 import { homeFor, useAuth } from '../auth';
+import { t } from '../i18n';
 import { Link, navigate } from '../router';
 import { AuthLayout } from './AuthLayout';
 
@@ -28,21 +29,24 @@ export default function Login() {
   };
 
   return (
-    <AuthLayout title="Log in" intro="For donors and hospital staff.">
+    <AuthLayout title={t('Log in')} intro={t('For donors and hospital staff.')}>
       <form className="form" onSubmit={submit}>
         <div className="field">
-          <label htmlFor="login-email">Email</label>
+          <label htmlFor="login-email">{t('Email')}</label>
           <input id="login-email" className="input" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="login-password">Password</label>
+          <div className="label-row">
+            <label htmlFor="login-password">{t('Password')}</label>
+            <Link to={`/forgot${email ? `?email=${encodeURIComponent(email)}` : ''}`} className="btn-text small">{t('Forgot your password?')}</Link>
+          </div>
           <input id="login-password" className="input" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? t('Logging in…') : t('Log in')}</button>
       </form>
-      <p className="divider">New to BloodConnect?</p>
-      <Link to="/register" className="btn btn-ghost btn-block">Create a donor account</Link>
+      <p className="divider">{t('New to BloodConnect?')}</p>
+      <Link to="/register" className="btn btn-ghost btn-block">{t('Create a donor account')}</Link>
     </AuthLayout>
   );
 }

@@ -10,6 +10,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<BloodRequest> Requests => Set<BloodRequest>();
     public DbSet<RequestResponse> Responses => Set<RequestResponse>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<AppSetting> Settings => Set<AppSetting>();
 
     /// <summary>Queues an audit row; it is written by the caller's next SaveChanges.</summary>
     public void Audit(string action, string? actorId, string? subjectId = null, object? details = null) =>
@@ -57,6 +59,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         {
             r.HasIndex(x => new { x.RequestId, x.DonorId }).IsUnique();
             r.HasOne(x => x.Donor).WithMany().HasForeignKey(x => x.DonorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PushSubscription>(p =>
+        {
+            p.Property(x => x.Endpoint).HasMaxLength(800); // 1600 bytes: under SQL Server's 1700-byte index key limit
+            p.HasIndex(x => x.Endpoint).IsUnique();
+            p.HasIndex(x => x.UserId);
+            p.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AppSetting>(s =>
+        {
+            s.HasKey(x => x.Key);
+            s.Property(x => x.Key).HasMaxLength(64);
         });
 
         b.Entity<AuditEvent>(a =>

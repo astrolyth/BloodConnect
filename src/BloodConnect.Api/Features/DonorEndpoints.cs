@@ -16,16 +16,16 @@ public static class DonorEndpoints
     public static void MapDonors(this RouteGroupBuilder api)
     {
         api.MapGet("/donors", Search);
-        api.MapGet("/stats", async (AppDbContext db, IOptions<DonationOptions> opts) => new PublicStats(
-            await db.Users.CountAsync(u => u.BloodGroup != ""),
-            await db.Users.Where(u => u.BloodGroup != "").CanDonate(Eligibility.Cutoff(Eligibility.Today, opts.Value.WaitingPeriodDays)).CountAsync(),
+        api.MapGet("/stats", async (AppDbContext db, IOptions<DonationOptions> opts, IOptions<EmailOptions> email) => new PublicStats(
+            await db.Users.Confirmed(email.Value).CountAsync(u => u.BloodGroup != ""),
+            await db.Users.Confirmed(email.Value).Where(u => u.BloodGroup != "").CanDonate(Eligibility.Cutoff(Eligibility.Today, opts.Value.WaitingPeriodDays)).CountAsync(),
             await db.Requests.CountAsync(r => r.Status == RequestStatus.Fulfilled)));
     }
 
     /// <summary>Donors who can give to <paramref name="bloodGroup"/> (by compatibility, not exact match), nearest first.</summary>
     static async Task<IResult> Search(
         string? bloodGroup, double? lat, double? lng, double? radiusKm, string? availability,
-        AppDbContext db, ClaimsPrincipal user, IOptions<DonationOptions> opts)
+        AppDbContext db, ClaimsPrincipal user, IOptions<DonationOptions> opts, IOptions<EmailOptions> email)
     {
         if (bloodGroup is { Length: > 0 } && !BloodGroups.IsValid(bloodGroup)) return Common.Invalid("bloodGroup", "Unknown blood group.");
         if ((lat is null) != (lng is null)) return Common.Invalid("location", "lat and lng must be given together.");
@@ -34,7 +34,7 @@ public static class DonorEndpoints
         var radius = Math.Clamp(radiusKm ?? 50, 1, 200);
         var cutoff = Eligibility.Cutoff(Eligibility.Today, opts.Value.WaitingPeriodDays);
 
-        var query = db.Users.AsNoTracking().Compatible(bloodGroup is { Length: > 0 } ? BloodGroups.DonorsFor(bloodGroup) : BloodGroups.All);
+        var query = db.Users.AsNoTracking().Confirmed(email.Value).Compatible(bloodGroup is { Length: > 0 } ? BloodGroups.DonorsFor(bloodGroup) : BloodGroups.All);
         if (lat is not null) query = query.Near(lat.Value, lng!.Value, radius);
         query = availability switch
         {

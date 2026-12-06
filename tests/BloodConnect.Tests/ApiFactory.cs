@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using BloodConnect.Api.Data;
+using BloodConnect.Api.Features;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +22,18 @@ public static class ApiFactory
 
     public static WebApplicationFactory<Program> App { get; private set; } = null!;
 
+    /// <summary>Every email the app "sent" during the run.</summary>
+    public static readonly ConcurrentQueue<(string To, string Subject, string Body)> Mail = new();
+
+    sealed class CapturingMailer : IMailer
+    {
+        public Task SendAsync(string to, string subject, string body, CancellationToken ct = default)
+        {
+            Mail.Enqueue((to, subject, body));
+            return Task.CompletedTask;
+        }
+    }
+
     [AssemblyInitialize]
     public static void Start(TestContext _)
     {
@@ -30,7 +45,8 @@ public static class ApiFactory
             .UseEnvironment("Testing")
             .UseSetting("ConnectionStrings:Default", connection)
             .UseSetting("Admin:Email", AdminEmail)
-            .UseSetting("Admin:Password", AdminPassword));
+            .UseSetting("Admin:Password", AdminPassword)
+            .ConfigureTestServices(s => s.AddSingleton<IMailer, CapturingMailer>()));
         App.CreateClient().Dispose(); // boots the app: migrations + seed
     }
 

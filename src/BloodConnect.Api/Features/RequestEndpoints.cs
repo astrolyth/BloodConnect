@@ -22,12 +22,15 @@ public record CreateBloodRequest(
 public record CloseRequest(bool Fulfilled);
 public record RespondRequest(bool Accept);
 
-/// <summary>Phone and Email are null until the donor accepts.</summary>
-public record ResponseView(string DonorName, string BloodGroup, ResponseStatus Status, DateTime NotifiedAt, DateTime? RespondedAt, string? Phone, string? Email);
+/// <summary>Contact details and the approximate (~1 km) location are null until the donor accepts.</summary>
+public record ResponseView(
+    int Id, string DonorName, string BloodGroup, ResponseStatus Status, DateTime NotifiedAt, DateTime? RespondedAt,
+    string? Phone, string? Email, double? ApproxLatitude, double? ApproxLongitude, DateTime? DonatedAt);
 
 public record RequestDetail(
     int Id, string Hospital, string BloodGroup, int Units, Urgency Urgency, RequestStatus Status,
-    double RadiusKm, DateTime CreatedAt, DateTime ExpiresAt, string? Notes, List<ResponseView> Responses);
+    double RadiusKm, DateTime CreatedAt, DateTime ExpiresAt, string? Notes, List<ResponseView> Responses,
+    double Latitude, double Longitude, int Escalations);
 
 public record InboxItem(
     int RequestId, string Hospital, string BloodGroup, int Units, Urgency Urgency, DateTime ExpiresAt,
@@ -41,6 +44,7 @@ public static class RequestEndpoints
         staff.MapPost("/", Create);
         staff.MapGet("/{id:int}", Detail);
         staff.MapPost("/{id:int}/close", Close);
+        staff.MapPost("/{id:int}/responses/{responseId:int}/donated", RecordDonation);
 
         var donor = api.MapGroup("/requests").RequireAuthorization();
         donor.MapGet("/inbox", Inbox);
@@ -49,6 +53,9 @@ public static class RequestEndpoints
 
     static bool CanManage(ClaimsPrincipal user, string coordinatorId) =>
         user.IsInRole(Roles.Admin) || user.UserId() == coordinatorId;
+
+    /// <summary>Accepted, or accepted and then donated: the donor agreed to share their contact.</summary>
+    static bool Shared(ResponseStatus s) => s is ResponseStatus.Accepted or ResponseStatus.Donated;
 
     static async Task<IResult> Create(CreateBloodRequest r, AppDbContext db, ClaimsPrincipal user, Channel<BloodRequestCreated> events)
     {
@@ -71,22 +78,29 @@ public static class RequestEndpoints
         var r = await db.Requests.AsNoTracking().Where(x => x.Id == id).Select(x => new
         {
             x.Id, x.CoordinatorId, x.Hospital, x.BloodGroup, x.Units, x.Urgency, x.Status, x.RadiusKm, x.CreatedAt, x.ExpiresAt, x.Notes,
-            Responses = x.Responses.Select(y => new { y.DonorId, y.Donor!.Name, y.Donor.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, y.Donor.PhoneNumber, y.Donor.Email }).ToList(),
+            x.Latitude, x.Longitude, x.Escalations,
+            Responses = x.Responses.Select(y => new
+            {
+                y.Id, y.DonorId, y.Donor!.Name, y.Donor.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, y.DonatedAt,
+                y.Donor.PhoneNumber, y.Donor.Email, y.Donor.Latitude, y.Donor.Longitude,
+            }).ToList(),
         }).FirstOrDefaultAsync();
         if (r is null || !CanManage(user, r.CoordinatorId)) return Results.NotFound();
 
         var responses = r.Responses
-            .OrderBy(y => y.Status != ResponseStatus.Accepted).ThenBy(y => y.RespondedAt is null).ThenBy(y => y.RespondedAt)
-            .Select(y => y.Status == ResponseStatus.Accepted
-                ? new ResponseView(y.Name, y.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, y.PhoneNumber, y.Email)
-                : new ResponseView(Privacy.DisplayName(y.Name), y.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, null, null))
+            .OrderBy(y => !Shared(y.Status)).ThenBy(y => y.RespondedAt is null).ThenBy(y => y.RespondedAt)
+            .Select(y => Shared(y.Status)
+                ? new ResponseView(y.Id, y.Name, y.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, y.PhoneNumber, y.Email,
+                    Privacy.Approx(y.Latitude), Privacy.Approx(y.Longitude), y.DonatedAt)
+                : new ResponseView(y.Id, Privacy.DisplayName(y.Name), y.BloodGroup, y.Status, y.NotifiedAt, y.RespondedAt, null, null, null, null, null))
             .ToList();
 
-        foreach (var accepted in r.Responses.Where(y => y.Status == ResponseStatus.Accepted))
-            db.Audit("donor.contact.view", user.UserId(), accepted.DonorId, new { requestId = id });
+        foreach (var shared in r.Responses.Where(y => Shared(y.Status)))
+            db.Audit("donor.contact.view", user.UserId(), shared.DonorId, new { requestId = id });
         await db.SaveChangesAsync();
 
-        return Results.Ok(new RequestDetail(r.Id, r.Hospital, r.BloodGroup, r.Units, r.Urgency, r.Status, r.RadiusKm, r.CreatedAt, r.ExpiresAt, r.Notes, responses));
+        return Results.Ok(new RequestDetail(r.Id, r.Hospital, r.BloodGroup, r.Units, r.Urgency, r.Status, r.RadiusKm, r.CreatedAt, r.ExpiresAt, r.Notes, responses,
+            r.Latitude, r.Longitude, r.Escalations));
     }
 
     static async Task<IResult> Close(int id, CloseRequest body, AppDbContext db, ClaimsPrincipal user)
@@ -97,6 +111,37 @@ public static class RequestEndpoints
 
         request.Status = body.Fulfilled ? RequestStatus.Fulfilled : RequestStatus.Cancelled;
         await db.SaveChangesAsync();
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// The coordinator confirms an accepted donor actually gave blood. That starts the donor's waiting period
+    /// (they drop out of matching automatically) and closes the request once enough units are donated.
+    /// </summary>
+    static async Task<IResult> RecordDonation(int id, int responseId, AppDbContext db, ClaimsPrincipal user, IHubContext<NotificationHub> hub)
+    {
+        var response = await db.Responses.Include(x => x.Request).Include(x => x.Donor)
+            .FirstOrDefaultAsync(x => x.Id == responseId && x.RequestId == id);
+        if (response is null || !CanManage(user, response.Request!.CoordinatorId)) return Results.NotFound();
+        if (response.Request.Status == RequestStatus.Cancelled) return Results.Problem("This request was cancelled.", statusCode: 409);
+        if (response.Status != ResponseStatus.Accepted) return Results.Problem("Only donors who accepted can be marked as donated.", statusCode: 409);
+
+        var now = DateTime.UtcNow;
+        response.Status = ResponseStatus.Donated;
+        response.DonatedAt = now;
+        var today = Eligibility.Today;
+        if (response.Donor!.LastDonationDate is null || response.Donor.LastDonationDate < today) response.Donor.LastDonationDate = today;
+        db.Audit("donation.recorded", user.UserId(), response.DonorId, new { requestId = id });
+        await db.SaveChangesAsync();
+
+        var donated = await db.Responses.CountAsync(x => x.RequestId == id && x.Status == ResponseStatus.Donated);
+        if (donated >= response.Request.Units && response.Request.Status == RequestStatus.Open)
+        {
+            response.Request.Status = RequestStatus.Fulfilled;
+            await db.SaveChangesAsync();
+        }
+
+        await hub.Clients.User(response.DonorId).SendAsync("responseUpdated", new { requestId = id });
         return Results.NoContent();
     }
 
@@ -121,6 +166,8 @@ public static class RequestEndpoints
         if (response is null) return Results.NotFound();
         if (response.Request!.Status != RequestStatus.Open || response.Request.ExpiresAt <= now)
             return Results.Problem("This request is no longer open.", statusCode: 409);
+        if (response.Status == ResponseStatus.Donated)
+            return Results.Problem("You've already donated for this request.", statusCode: 409);
 
         response.Status = body.Accept ? ResponseStatus.Accepted : ResponseStatus.Declined;
         response.RespondedAt = now;

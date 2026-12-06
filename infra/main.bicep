@@ -23,7 +23,17 @@ param adminEmail string
 @secure()
 param adminPassword string
 
+@description('SMTP relay for confirmation and password reset emails (Azure Communication Services, Outlook, Gmail...). Leave empty to run without email: donors are then not asked to confirm.')
+param smtpHost string = ''
+param smtpPort int = 587
+param smtpUser string = ''
+@secure()
+param smtpPassword string = ''
+@description('Sender address for emails, e.g. BloodConnect <noreply@yourdomain>.')
+param emailFrom string = ''
+
 var suffix = uniqueString(resourceGroup().id)
+var siteName = '${name}-${suffix}'
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: '${name}-logs-${suffix}'
@@ -86,7 +96,7 @@ resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
 }
 
 resource web 'Microsoft.Web/sites@2024-04-01' = {
-  name: '${name}-${suffix}'
+  name: siteName
   location: location
   kind: 'app,linux'
   properties: {
@@ -104,6 +114,14 @@ resource web 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' } // codeless monitoring, no SDK in the app
         { name: 'Admin__Email', value: adminEmail }
         { name: 'Admin__Password', value: adminPassword }
+        { name: 'App__BaseUrl', value: 'https://${siteName}.azurewebsites.net' } // links in emails
+        // Confirmation is only enforced when email can actually be sent.
+        { name: 'Email__RequireConfirmed', value: empty(smtpHost) ? 'false' : 'true' }
+        { name: 'Email__From', value: emailFrom }
+        { name: 'Email__Smtp__Host', value: smtpHost }
+        { name: 'Email__Smtp__Port', value: string(smtpPort) }
+        { name: 'Email__Smtp__User', value: smtpUser }
+        { name: 'Email__Smtp__Password', value: smtpPassword }
       ]
       connectionStrings: [
         {

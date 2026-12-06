@@ -25,6 +25,13 @@ services:
       ConnectionStrings__Default: "Server=db;Database=BloodConnect;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Local_dev_Pass1!};TrustServerCertificate=True"
       Admin__Email: ${ADMIN_EMAIL:-}
       Admin__Password: ${ADMIN_PASSWORD:-}
+      App__BaseUrl: http://localhost:8080
+      # No SMTP locally: emails are logged, so confirmation isn't required. Set these to send real email.
+      Email__RequireConfirmed: ${EMAIL_REQUIRE_CONFIRMED:-false}
+      Email__From: ${EMAIL_FROM:-}
+      Email__Smtp__Host: ${SMTP_HOST:-}
+      Email__Smtp__User: ${SMTP_USER:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
     ports: ["127.0.0.1:8080:8080"]
 
 volumes:

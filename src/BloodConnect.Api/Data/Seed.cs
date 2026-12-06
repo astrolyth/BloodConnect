@@ -18,7 +18,7 @@ public static class Seed
         var users = services.GetRequiredService<UserManager<AppUser>>();
         if (await users.FindByEmailAsync(email) is not null) return;
 
-        var admin = new AppUser { UserName = email, Email = email, Name = "Administrator", IsAvailable = false };
+        var admin = new AppUser { UserName = email, Email = email, Name = "Administrator", IsAvailable = false, EmailConfirmed = true };
         var created = await users.CreateAsync(admin, password);
         if (!created.Succeeded)
             throw new InvalidOperationException("Admin seed failed: " + string.Join("; ", created.Errors.Select(e => e.Description)));

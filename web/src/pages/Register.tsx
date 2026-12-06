@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, errorText, type Me } from '../api';
 import { useAuth } from '../auth';
+import { t } from '../i18n';
 import { Icon, TypePicker } from '../components';
 import { useLocator } from '../geo';
 import { Link, navigate } from '../router';
@@ -31,42 +32,42 @@ export default function Register() {
   };
 
   return (
-    <AuthLayout title="Become a donor" intro="Takes a minute. Your contact details stay hidden until you accept a request.">
+    <AuthLayout title={t('Become a donor')} intro={t('Takes a minute. Your contact details stay hidden until you accept a request.')}>
       <form className="form" onSubmit={submit}>
         <div className="field">
-          <label htmlFor="reg-name">Full name</label>
+          <label htmlFor="reg-name">{t('Full name')}</label>
           <input id="reg-name" className="input" required maxLength={100} autoComplete="name" {...field('name')} />
         </div>
         <div className="row">
           <div className="field">
-            <label htmlFor="reg-email">Email</label>
+            <label htmlFor="reg-email">{t('Email')}</label>
             <input id="reg-email" className="input" type="email" required autoComplete="email" {...field('email')} />
           </div>
           <div className="field">
-            <label htmlFor="reg-phone">Phone</label>
+            <label htmlFor="reg-phone">{t('Phone')}</label>
             <input id="reg-phone" className="input" type="tel" required autoComplete="tel" {...field('phone')} />
           </div>
         </div>
-        <TypePicker name="reg-type" legend="Your blood type" value={form.bloodGroup} onChange={v => setForm({ ...form, bloodGroup: v })} required />
+        <TypePicker name="reg-type" legend={t('Your blood type')} value={form.bloodGroup} onChange={v => setForm({ ...form, bloodGroup: v })} required />
         <div className="field">
-          <label htmlFor="reg-address">Where you live</label>
+          <label htmlFor="reg-address">{t('Where you live')}</label>
           <div className="input-row">
-            <input id="reg-address" className="input" required maxLength={300} autoComplete="street-address" placeholder="Area and city" {...field('address')} />
-            <button type="button" className="icon-btn" aria-label="Use my current location" title="Use my current location" onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}>
+            <input id="reg-address" className="input" required maxLength={300} autoComplete="street-address" placeholder={t('Area and city')} {...field('address')} />
+            <button type="button" className="icon-btn" aria-label={t('Use my current location')} title={t('Use my current location')} onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}>
               <Icon name="locate" />
             </button>
           </div>
-          <p className="hint" role="status">{locator.status || 'Used to match you with hospitals nearby. Others only ever see a rough distance.'}</p>
+          <p className="hint" role="status">{locator.status || t('Used to match you with hospitals nearby. Others only ever see a rough distance.')}</p>
         </div>
         <div className="field">
-          <label htmlFor="reg-password">Password</label>
+          <label htmlFor="reg-password">{t('Password')}</label>
           <input id="reg-password" className="input" type="password" required minLength={8} autoComplete="new-password" aria-describedby="reg-password-hint" {...field('password')} />
-          <p id="reg-password-hint" className="hint">At least 8 characters, including a lowercase letter and a number.</p>
+          <p id="reg-password-hint" className="hint">{t('At least 8 characters, including a lowercase letter and a number.')}</p>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account…' : 'Create donor account'}</button>
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? t('Creating account…') : t('Create donor account')}</button>
       </form>
-      <p className="muted small">Already registered? <Link to="/login" className="btn-text">Log in</Link></p>
+      <p className="muted small">{t('Already registered?')} <Link to="/login" className="btn-text">{t('Log in')}</Link></p>
     </AuthLayout>
   );
 }

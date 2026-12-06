@@ -47,3 +47,26 @@ test('signed-out visitors are sent to login from the profile page', async ({ pag
   await page.goto('/profile');
   await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
 });
+
+test('the language switch shows the site in Bangla and remembers it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'বাংলায় দেখুন' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'bn');
+  // Accessible name, not textContent: the animated headline also holds aria-hidden per-word copies.
+  await expect(page.getByRole('heading', { level: 1, name: 'আজ রাতেই আপনার কাছের কেউ রক্ত দিতে পারেন।' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'দাতা খুঁজুন' })).toBeVisible();
+  await page.getByRole('button', { name: 'Switch to English' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Someone near you can give blood tonight.' })).toBeVisible();
+});
+
+test('a forgotten password can be reset from the login page', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('nobody@test.local');
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await expect(page).toHaveURL(/\/forgot\?email=nobody%40test.local$/);
+  await expect(page.getByLabel('Email')).toHaveValue('nobody@test.local');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  // Same answer whether or not the account exists.
+  await expect(page.getByText('If an account uses nobody@test.local, a reset link is on its way.')).toBeVisible();
+});

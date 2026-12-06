@@ -22,6 +22,21 @@ namespace BloodConnect.Api.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("BloodConnect.Api.Data.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("Settings");
+                });
+
             modelBuilder.Entity("BloodConnect.Api.Data.AppUser", b =>
                 {
                     b.Property<string>("Id")
@@ -171,6 +186,9 @@ namespace BloodConnect.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("Escalations")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2");
 
@@ -178,6 +196,9 @@ namespace BloodConnect.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("LastEscalatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<double>("Latitude")
                         .HasColumnType("float");
@@ -214,6 +235,36 @@ namespace BloodConnect.Api.Data.Migrations
                     b.ToTable("Requests");
                 });
 
+            modelBuilder.Entity("BloodConnect.Api.Data.PushSubscription", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(800)
+                        .HasColumnType("nvarchar(800)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PushSubscriptions");
+                });
+
             modelBuilder.Entity("BloodConnect.Api.Data.RequestResponse", b =>
                 {
                     b.Property<int>("Id")
@@ -221,6 +272,9 @@ namespace BloodConnect.Api.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("DonatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("DonorId")
                         .IsRequired()
@@ -392,6 +446,15 @@ namespace BloodConnect.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Coordinator");
+                });
+
+            modelBuilder.Entity("BloodConnect.Api.Data.PushSubscription", b =>
+                {
+                    b.HasOne("BloodConnect.Api.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BloodConnect.Api.Data.RequestResponse", b =>

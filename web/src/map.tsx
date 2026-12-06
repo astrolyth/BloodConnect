@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import type { DonorResult } from './api';
+import { getLang, t, useLang } from './i18n';
 import { DHAKA, type Point } from './geo';
 // MapLibre 6 runs tile parsing in a module worker it loads by URL; let Vite bundle it with its imports.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -31,6 +32,15 @@ const NIGHT: [layer: string, property: Paint, value: string][] = [
   ['aeroway-runway', 'line-color', '#141c42'],
   ['aeroway-taxiway', 'line-color', '#141c42'],
 ];
+
+/** Place names in the reader's language, falling back to the local name. */
+function labelLanguage(map: MapLibreMap) {
+  const field: maplibregl.ExpressionSpecification = getLang() === 'bn'
+    ? ['coalesce', ['get', 'name:bn'], ['get', 'name']]
+    : ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']];
+  for (const l of map.getStyle().layers)
+    if (l.type === 'symbol' && map.getLayoutProperty(l.id, 'text-field') !== undefined) map.setLayoutProperty(l.id, 'text-field', field);
+}
 
 function nightify(map: MapLibreMap) {
   for (const [id, property, value] of NIGHT) if (map.getLayer(id)) map.setPaintProperty(id, property, value);
@@ -81,6 +91,7 @@ export function NightMap({ center, donors, radiusKm, intro = false, interactive 
   const here = useRef<Marker | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const lang = useLang();
 
   useEffect(() => {
     let m: MapLibreMap;
@@ -98,6 +109,7 @@ export function NightMap({ center, donors, radiusKm, intro = false, interactive 
     if (interactive) m.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     m.on('load', () => {
       nightify(m);
+      labelLanguage(m);
       setReady(true);
       if (intro) {
         const view = { zoom: 13.6, pitch: 60, bearing: -24 };
@@ -120,10 +132,12 @@ export function NightMap({ center, donors, radiusKm, intro = false, interactive 
       node.className = `pin ${d.available ? '' : 'off'}`;
       node.style.setProperty('--d', `${(i % 9) * 0.31}s`);
       const popup = new maplibregl.Popup({ offset: 12, closeButton: false })
-        .setText(`${d.displayName}, ${d.bloodGroup}. ${d.available ? 'Can donate now' : 'Not available'}`); // text, never HTML: names are user input
+        .setText(`${d.displayName}, ${d.bloodGroup}. ${t(d.available ? 'Can donate now' : 'Not available')}`); // text, never HTML: names are user input
       return [new maplibregl.Marker({ element: node }).setLngLat([d.approxLongitude, d.approxLatitude]).setPopup(popup).addTo(map.current!)];
     });
-  }, [ready, donors]);
+  }, [ready, donors, lang]);
+
+  useEffect(() => { if (ready && map.current) labelLanguage(map.current); }, [ready, lang]);
 
   useEffect(() => {
     const m = map.current;
@@ -145,8 +159,8 @@ export function NightMap({ center, donors, radiusKm, intro = false, interactive 
   }, [ready, center, radiusKm]);
 
   return (
-    <div ref={element} className="map" role="region" aria-label="Map of donors near the search location">
-      {failed && <p className="map-fallback">The 3D map needs WebGL, which this browser has turned off. The list still shows every donor.</p>}
+    <div ref={element} className="map" role="region" aria-label={t('Map of donors near the search location')}>
+      {failed && <p className="map-fallback">{t('The 3D map needs WebGL, which this browser has turned off. The list still shows every donor.')}</p>}
     </div>
   );
 }
