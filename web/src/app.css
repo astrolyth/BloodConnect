@@ -1,0 +1,99 @@
+/* Additions for the React app. Visual language comes from styles.css (the original design). */
+
+.text-center { text-align: center; }
+.w-full { width: 100%; }
+.narrow { max-width: 64rem; }
+.stack { display: flex; flex-direction: column; gap: 1.5rem; }
+.stack-sm { display: flex; flex-direction: column; gap: 0.75rem; }
+a.btn-secondary, a.btn-primary { display: block; text-decoration: none; }
+button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.logo-container { text-decoration: none; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: #dc2626; color: #fff; font-weight: 700; font-size: 13px; margin-right: 8px;
+}
+
+.site-footer { background: #111827; color: #9ca3af; padding: 2rem 1.5rem; }
+.site-footer .logo { color: #fff; }
+.footer-logo { justify-content: center; margin-bottom: 1rem; }
+.footer-links { display: flex; justify-content: center; gap: 1.5rem; margin-top: 1rem; }
+.footer-links a { color: #9ca3af; text-decoration: none; }
+.footer-links a:hover { color: #fff; }
+
+.toast {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 2000; max-width: 24rem;
+  display: flex; gap: 0.75rem; align-items: flex-start;
+  background: #7f1d1d; color: #fff; padding: 0.875rem 1rem; border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+}
+.toast button { background: none; border: 0; color: #fff; font-size: 1.25rem; line-height: 1; cursor: pointer; }
+
+.card { background: #fff; border-radius: 0.5rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); padding: 1.5rem; margin-bottom: 1.5rem; }
+.stack > .card { margin-bottom: 0; }
+.card-title { font-size: 1.125rem; font-weight: 700; color: #111827; margin-bottom: 1rem; }
+.field-hint { font-size: 0.875rem; color: #6b7280; margin-top: 0.375rem; }
+.link-button { background: none; border: 0; padding: 0; margin-top: 0.375rem; color: #dc2626; font-size: 0.875rem; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.danger { color: #dc2626; }
+
+.profile-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+.info-row.wide { grid-column: 1 / -1; }
+.info-value { text-align: right; }
+
+.request-card { border: 1px solid #e5e7eb; border-left: 4px solid #9ca3af; border-radius: 8px; padding: 1rem; }
+.request-card.urgency-urgent { border-left-color: #f97316; }
+.request-card.urgency-critical { border-left-color: #dc2626; }
+.request-card-top { display: flex; justify-content: space-between; gap: 1rem; }
+.request-hospital { font-weight: 700; color: #111827; }
+.request-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.urgency-badge { padding: 2px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: #f3f4f6; color: #374151; white-space: nowrap; align-self: flex-start; }
+.urgency-badge.urgent { background: #ffedd5; color: #9a3412; }
+.urgency-badge.critical { background: #fee2e2; color: #b91c1c; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+.tile { background: #fff; border-radius: 0.5rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); padding: 1.25rem; text-align: center; }
+.tile-value { font-size: 2rem; font-weight: 700; color: #dc2626; }
+.tile-label { color: #6b7280; font-size: 0.875rem; }
+
+.requests-layout { display: grid; grid-template-columns: minmax(18rem, 1fr) 2fr; gap: 1.5rem; align-items: start; }
+.form-row { display: flex; gap: 0.75rem; }
+.form-row > .form-group { flex: 1; min-width: 0; }
+textarea.form-input { resize: vertical; font-family: inherit; }
+.form-input.compact { padding: 0.25rem 0.5rem; width: auto; }
+
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.data-table th { text-align: left; color: #6b7280; font-weight: 600; padding: 0.5rem; border-bottom: 2px solid #e5e7eb; white-space: nowrap; }
+.data-table td { padding: 0.5rem; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
+.data-table tr.selected td { background: #fef2f2; }
+.mono { font-family: ui-monospace, monospace; font-size: 0.75rem; color: #4b5563; word-break: break-all; }
+
+.response-list { list-style: none; padding: 0; margin: 1rem 0 0; }
+.response-list li { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; padding: 0.625rem 0; border-bottom: 1px solid #f3f4f6; }
+.status-accepted { color: #166534; font-weight: 700; }
+.status-declined { color: #b91c1c; font-weight: 700; }
+.status-notified { color: #6b7280; }
+
+.donor-map { height: 24rem; }
+.map-pin {
+  width: 36px; height: 36px; border-radius: 50%; border: 3px solid #fff;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.apply-btn.secondary { background: #fff; color: #dc2626; border: 1px solid #dc2626; }
+
+@media (max-width: 1024px) {
+  .profile-grid, .requests-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  .tiles, .info-grid { grid-template-columns: 1fr; }
+  .form-row { flex-direction: column; gap: 0; }
+}
+
+/* Fixes for the original styles when used with real links/inputs. */
+a.login-button { text-decoration: none; }
+.login-button .avatar { background: #fff; color: #dc2626; }
+.page-header .page-subtitle { text-align: left; }
+input.filter-select { background-image: none; }

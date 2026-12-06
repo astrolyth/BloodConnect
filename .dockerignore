@@ -1,0 +1,8 @@
+.git
+**/bin
+**/obj
+**/node_modules
+src/BloodConnect.Api/wwwroot
+web/test-results
+web/playwright-report
+.env
