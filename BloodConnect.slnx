@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BloodConnect.Api/BloodConnect.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BloodConnect.Tests/BloodConnect.Tests.csproj" />
+  </Folder>
+</Solution>

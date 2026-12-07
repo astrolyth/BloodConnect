@@ -1,0 +1,139 @@
+# Build → test (unit, integration against real SQL Server, Playwright E2E) → deploy to Azure App Service (free tier).
+#
+# One-time setup in Azure DevOps (see README "Deploying"):
+#   1. Service connection (Azure Resource Manager) named as `azureServiceConnection` below.
+#   2. Secret pipeline variables: sqlAdminPassword, adminPassword.
+#   3. Environment named `production` (add an approval check if you want a manual gate).
+
+trigger:
+  branches: { include: [main] }
+
+pr:
+  branches: { include: [main] }
+
+variables:
+  azureServiceConnection: bloodconnect-azure
+  resourceGroup: rg-bloodconnect
+  location: southeastasia
+  adminEmail: admin@bloodconnect.app
+  # Optional email (confirmation + password reset). Leave smtpHost empty to deploy without email;
+  # set smtpPassword as a secret pipeline variable when you use it.
+  smtpHost: ''
+  smtpUser: ''
+  emailFrom: ''
+  dotnetVersion: 10.0.x
+  nodeVersion: 24.x
+  # Throwaway SQL Server container that lives only on the build agent.
+  ciSqlPassword: Ci_only_Pass1!
+  ciSql: Server=localhost,1433;User Id=sa;Password=$(ciSqlPassword);TrustServerCertificate=True
+
+stages:
+  - stage: Build
+    jobs:
+      - job: build_and_test
+        displayName: Build and test
+        pool: { vmImage: ubuntu-latest }
+        steps:
+          - task: UseDotNet@2
+            inputs: { packageType: sdk, version: $(dotnetVersion) }
+
+          - task: UseNode@1
+            inputs: { version: $(nodeVersion) }
+
+          - script: |
+              docker run -d --name sql -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$(ciSqlPassword)" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+            displayName: Start SQL Server
+
+          - script: npm ci --ignore-scripts && npm run build
+            workingDirectory: web
+            displayName: Build React app
+
+          - script: |
+              for i in $(seq 1 30); do
+                docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$(ciSqlPassword)" -Q "SELECT 1" -b -o /dev/null && exit 0
+                sleep 2
+              done
+              docker logs sql; exit 1
+            displayName: Wait for SQL Server
+
+          - script: dotnet test --configuration Release --logger trx --results-directory $(Agent.TempDirectory)/dotnet-tests
+            displayName: Unit and integration tests
+            env:
+              BLOODCONNECT_TEST_SQL: $(ciSql)
+
+          - script: npx playwright install --with-deps chromium && npx playwright test
+            workingDirectory: web
+            displayName: End-to-end tests (Playwright)
+            env:
+              CI: 'true'
+              ConnectionStrings__Default: $(ciSql);Database=BloodConnect_E2E
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            displayName: Publish test results
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/dotnet-tests/*.trx'
+              testRunTitle: .NET
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: web/test-results/e2e-junit.xml
+              testRunTitle: Playwright
+
+          - script: |
+              dotnet publish src/BloodConnect.Api --configuration Release --output $(Build.ArtifactStagingDirectory)/app
+              cp -r infra $(Build.ArtifactStagingDirectory)/infra
+            displayName: Publish app
+
+          - task: ArchiveFiles@2
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/app
+              includeRootFolder: false
+              archiveFile: $(Build.ArtifactStagingDirectory)/app.zip
+
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: drop
+
+  - stage: Deploy
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: deploy
+        displayName: Deploy to Azure
+        environment: production
+        pool: { vmImage: ubuntu-latest }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: Provision infrastructure (Bicep, idempotent)
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      az group create --name $(resourceGroup) --location $(location) --output none
+                      app=$(az deployment group create \
+                        --resource-group $(resourceGroup) \
+                        --template-file $(Pipeline.Workspace)/drop/infra/main.bicep \
+                        --parameters sqlAdminPassword="$SQL_ADMIN_PASSWORD" adminEmail="$(adminEmail)" adminPassword="$ADMIN_PASSWORD" \
+                                     smtpHost="$(smtpHost)" smtpUser="$(smtpUser)" smtpPassword="$SMTP_PASSWORD" emailFrom="$(emailFrom)" \
+                        --query properties.outputs.webAppName.value --output tsv)
+                      echo "##vso[task.setvariable variable=webAppName]$app"
+                  env:
+                    SQL_ADMIN_PASSWORD: $(sqlAdminPassword)
+                    ADMIN_PASSWORD: $(adminPassword)
+                    SMTP_PASSWORD: $(smtpPassword)
+
+                - task: AzureWebApp@1
+                  displayName: Deploy app
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    appType: webAppLinux
+                    appName: $(webAppName)
+                    package: $(Pipeline.Workspace)/drop/app.zip

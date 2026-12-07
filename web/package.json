@@ -1,0 +1,26 @@
+{
+  "name": "bloodconnect-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "e2e": "npm run build && playwright test"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^10.0.11",
+    "animejs": "^5.0.0",
+    "maplibre-gl": "^6.21.0",
+    "motion": "^15.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
