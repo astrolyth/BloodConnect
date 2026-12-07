@@ -69,9 +69,16 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.AddPolicy(RateLimits.Email, ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ctx.User.Identity?.IsAuthenticated == true ? ctx.User.UserId() : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+    o.AddPolicy(RateLimits.Email, ctx => PerClient(ctx, 5, TimeSpan.FromMinutes(15)));
+    // Looser than Email: a blood drive can sign up many donors from one shared (carrier NAT) address.
+    o.AddPolicy(RateLimits.SignUp, ctx => PerClient(ctx, 20, TimeSpan.FromHours(1)));
+    o.AddPolicy(RateLimits.Search, ctx => PerClient(ctx, 60, TimeSpan.FromMinutes(1)));
+
+    // Per signed-in user, else per IP. No IP only happens in-process (integration tests); App Service always sets one.
+    static RateLimitPartition<string> PerClient(HttpContext ctx, int permits, TimeSpan window) =>
+        (ctx.User.Identity?.IsAuthenticated == true ? ctx.User.UserId() : ctx.Connection.RemoteIpAddress?.ToString()) is { } key
+            ? RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = window })
+            : RateLimitPartition.GetNoLimiter("in-process");
 });
 
 var app = builder.Build();

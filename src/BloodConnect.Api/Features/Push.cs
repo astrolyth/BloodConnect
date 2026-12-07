@@ -78,8 +78,9 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
             await EnsureKey(ct);
 
             var client = http.CreateClient(nameof(WebPush));
-            var gone = new List<PushSubscription>();
-            foreach (var s in subscriptions)
+            var gone = new System.Collections.Concurrent.ConcurrentBag<PushSubscription>();
+            // In parallel: this runs on the single matching worker, so sending one at a time would hold up the next request.
+            await Parallel.ForEachAsync(subscriptions, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = ct }, async (s, ct) =>
             {
                 try
                 {
@@ -92,8 +93,9 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
                     else if (!response.IsSuccessStatusCode) log.LogWarning("Push to {Host} failed: {Status}", request.RequestUri!.Host, (int)response.StatusCode);
                 }
                 catch (HttpRequestException ex) { log.LogWarning(ex, "Push delivery failed"); }
-            }
-            if (gone.Count > 0)
+                catch (TaskCanceledException ex) when (!ct.IsCancellationRequested) { log.LogWarning(ex, "Push delivery timed out"); }
+            });
+            if (!gone.IsEmpty)
             {
                 db.PushSubscriptions.RemoveRange(gone);
                 await db.SaveChangesAsync(ct);

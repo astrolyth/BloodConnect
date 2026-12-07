@@ -8,7 +8,7 @@ import { t } from '../i18n';
 import { useRefresh } from '../notifications';
 import { currentSubscription, disablePush, enablePush, pushSupported } from '../push';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString('en-CA'); // the device's local date as YYYY-MM-DD (toISOString would be UTC)
 const daysUntil = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
 
 export default function Profile() {

@@ -19,13 +19,17 @@ public static class AdminEndpoints
         admin.MapGet("/audit", Audit);
     }
 
-    static async Task<List<AdminUser>> Users(AppDbContext db, ClaimsPrincipal user)
+    /// <summary>First 500 by name; <paramref name="q"/> finds anyone past that by name or email.</summary>
+    static async Task<List<AdminUser>> Users(AppDbContext db, ClaimsPrincipal user, string? q)
     {
-        var users = await db.Users.AsNoTracking().OrderBy(u => u.Name).Take(500)
+        q = q?.Trim();
+        var users = await db.Users.AsNoTracking()
+            .Where(u => string.IsNullOrEmpty(q) || u.Name.Contains(q) || u.Email!.Contains(q))
+            .OrderBy(u => u.Name).Take(500)
             .Select(u => new AdminUser(u.Id, u.Name, u.Email!, u.BloodGroup,
                 db.UserRoles.Where(ur => ur.UserId == u.Id).Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => r.Name!).ToList()))
             .ToListAsync();
-        db.Audit("admin.users.view", user.UserId(), details: new { count = users.Count });
+        db.Audit("admin.users.view", user.UserId(), details: new { count = users.Count, q });
         await db.SaveChangesAsync();
         return users;
     }

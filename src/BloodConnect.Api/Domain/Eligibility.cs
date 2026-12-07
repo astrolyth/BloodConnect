@@ -11,11 +11,10 @@ public static class Eligibility
     /// <summary>Donors whose last donation is on or before this date may donate today.</summary>
     public static DateOnly Cutoff(DateOnly today, int waitingPeriodDays) => today.AddDays(-waitingPeriodDays);
 
-    public static bool IsEligible(DateOnly? lastDonation, DateOnly today, int waitingPeriodDays) =>
-        lastDonation is null || lastDonation <= Cutoff(today, waitingPeriodDays);
-
     public static DateOnly? EligibleFrom(DateOnly? lastDonation, int waitingPeriodDays) =>
         lastDonation?.AddDays(waitingPeriodDays);
 
-    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    /// <summary>Today's date in Bangladesh (UTC+6, no daylight saving), where donors and hospitals are.</summary>
+    // A fixed offset needs no time zone database on the host; switch to TimeZoneInfo if the app serves other countries.
+    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
 }

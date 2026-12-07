@@ -15,11 +15,11 @@ public static class DonorEndpoints
 {
     public static void MapDonors(this RouteGroupBuilder api)
     {
-        api.MapGet("/donors", Search);
+        api.MapGet("/donors", Search).RequireRateLimiting(RateLimits.Search);
         api.MapGet("/stats", async (AppDbContext db, IOptions<DonationOptions> opts, IOptions<EmailOptions> email) => new PublicStats(
             await db.Users.Confirmed(email.Value).CountAsync(u => u.BloodGroup != ""),
             await db.Users.Confirmed(email.Value).Where(u => u.BloodGroup != "").CanDonate(Eligibility.Cutoff(Eligibility.Today, opts.Value.WaitingPeriodDays)).CountAsync(),
-            await db.Requests.CountAsync(r => r.Status == RequestStatus.Fulfilled)));
+            await db.Requests.CountAsync(r => r.Status == RequestStatus.Fulfilled))).RequireRateLimiting(RateLimits.Search);
     }
 
     /// <summary>Donors who can give to <paramref name="bloodGroup"/> (by compatibility, not exact match), nearest first.</summary>
@@ -36,16 +36,18 @@ public static class DonorEndpoints
 
         var query = db.Users.AsNoTracking().Confirmed(email.Value).Compatible(bloodGroup is { Length: > 0 } ? BloodGroups.DonorsFor(bloodGroup) : BloodGroups.All);
         if (lat is not null) query = query.Near(lat.Value, lng!.Value, radius);
-        query = availability switch
+
+        // Same rule as Common.CanDonate, projected once so the filter and the flag can't disagree.
+        var projected = query.Select(u => new { u.Name, u.BloodGroup, u.Latitude, u.Longitude, Available = u.IsAvailable && (u.LastDonationDate == null || u.LastDonationDate <= cutoff) });
+        projected = availability switch
         {
-            "available" => query.CanDonate(cutoff),
-            "unavailable" => query.Where(u => !(u.IsAvailable && (u.LastDonationDate == null || u.LastDonationDate <= cutoff))),
-            _ => query,
+            "available" => projected.Where(u => u.Available),
+            "unavailable" => projected.Where(u => !u.Available),
+            _ => projected,
         };
 
         // shortcut: caps the bounding-box candidates at 500 before sorting by distance in memory; move to the SQL geography type if one area outgrows that.
-        var rows = await query
-            .Select(u => new { u.Name, u.BloodGroup, u.Latitude, u.Longitude, Available = u.IsAvailable && (u.LastDonationDate == null || u.LastDonationDate <= cutoff) })
+        var rows = await projected
             .Take(500)
             .ToListAsync();
 

@@ -59,14 +59,8 @@ public sealed class EligibilityTests
     static readonly DateOnly Today = new(2026, 12, 5);
 
     [TestMethod]
-    public void Never_donated_is_eligible() => Assert.IsTrue(Eligibility.IsEligible(null, Today, 56));
-
-    [TestMethod]
-    public void Waiting_period_boundary_is_inclusive()
-    {
-        Assert.IsTrue(Eligibility.IsEligible(Today.AddDays(-56), Today, 56));
-        Assert.IsFalse(Eligibility.IsEligible(Today.AddDays(-55), Today, 56));
-    }
+    public void Cutoff_is_the_last_date_that_still_allows_donating_today() =>
+        Assert.AreEqual(Today.AddDays(-56), Eligibility.Cutoff(Today, 56)); // CanDonate compares LastDonationDate <= cutoff
 
     [TestMethod]
     public void Eligible_from_adds_the_waiting_period() =>

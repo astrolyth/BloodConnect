@@ -15,6 +15,10 @@ public static class RateLimits
 {
     /// <summary>Endpoints that send email: capped per client so nobody can flood an inbox through us.</summary>
     public const string Email = nameof(Email);
+    /// <summary>Sign-up: sends a confirmation email, so it is capped too.</summary>
+    public const string SignUp = nameof(SignUp);
+    /// <summary>Anonymous donor search and stats: stops scraping and runaway use of the free database allowance.</summary>
+    public const string Search = nameof(Search);
 }
 
 public static class Common
@@ -42,7 +46,7 @@ public static class Common
     public static IQueryable<AppUser> Confirmed(this IQueryable<AppUser> users, EmailOptions email) =>
         email.RequireConfirmed ? users.Where(u => u.EmailConfirmed) : users;
 
-    /// <summary>Same rule as <see cref="Eligibility.IsEligible"/>, written so EF can translate it to SQL.</summary>
+    /// <summary>The one "can give blood now" rule, written so EF can translate it to SQL.</summary>
     public static IQueryable<AppUser> CanDonate(this IQueryable<AppUser> users, DateOnly cutoff) =>
         users.Where(u => u.IsAvailable && (u.LastDonationDate == null || u.LastDonationDate <= cutoff));
 }

@@ -10,12 +10,14 @@ export default function Admin() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [query, setQuery] = useState('');
+  const fail = (e: unknown) => setMessage({ text: errorText(e), ok: false });
+  const loadUsers = useCallback((q: string) => { api<AdminUser[]>(`/api/admin/users?q=${encodeURIComponent(q)}`).then(setUsers, fail); }, []);
   const load = useCallback(() => {
-    const fail = (e: unknown) => setMessage({ text: errorText(e), ok: false });
-    api<AdminUser[]>('/api/admin/users').then(setUsers, fail);
+    loadUsers(query);
     api<AuditRow[]>('/api/admin/audit?take=100').then(setAudit, fail);
-  }, []);
-  useEffect(() => { if (me) load(); }, [me, load]);
+  }, [loadUsers, query]);
+  useEffect(() => { if (me) load(); }, [me?.id]); // once on entry; the search box reloads users on submit
   if (!me) return null;
 
   const setRole = async (user: AdminUser, role: string) => {
@@ -40,6 +42,10 @@ export default function Admin() {
 
       <section className="card">
         <h2 className="h3">{t('People')}</h2>
+        <form className="field" role="search" onSubmit={e => { e.preventDefault(); loadUsers(query); }}>
+          <label htmlFor="admin-user-search">{t('Search by name or email')}</label>
+          <input id="admin-user-search" className="input" type="search" value={query} onChange={e => setQuery(e.target.value)} />
+        </form>
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>{t('Name')}</th><th>{t('Email')}</th><th>{t('Blood type')}</th><th>{t('Role')}</th></tr></thead>

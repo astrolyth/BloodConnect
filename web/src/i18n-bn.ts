@@ -21,6 +21,7 @@ export const BN: Record<string, string> = {
   'Account': 'অ্যাকাউন্ট',
   'Your profile': 'আপনার প্রোফাইল',
   'Admin': 'অ্যাডমিন',
+  'Search by name or email': 'নাম বা ইমেইল দিয়ে খুঁজুন',
   'Log in': 'লগ ইন',
   'Log out': 'লগ আউট',
   'Create donor account': 'দাতা অ্যাকাউন্ট খুলুন',

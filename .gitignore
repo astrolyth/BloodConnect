@@ -20,3 +20,6 @@ web/playwright-report/
 !.vscode/extensions.json
 .idea
 *.log
+
+# TypeScript incremental build cache
+*.tsbuildinfo

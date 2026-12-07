@@ -167,6 +167,24 @@ public sealed class ApiTests
     }
 
     [TestMethod]
+    public async Task Coordinator_cannot_see_or_change_another_coordinators_request()
+    {
+        var (a, _) = await Coordinator();
+        var (b, bMe) = await Coordinator();
+        var requestId = await CreateRequest(a, "O+", 1, Urgency.Normal, 0, 0);
+
+        // CanManage is the only thing keeping donor phone numbers away from other hospitals.
+        Assert.AreEqual(HttpStatusCode.NotFound, (await b.GetAsync($"/api/requests/{requestId}")).StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, (await b.PostAsJsonAsync($"/api/requests/{requestId}/close", new CloseRequest(false))).StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, (await a.GetAsync($"/api/requests/{requestId}")).StatusCode);
+
+        // Admins find people past the first 500 by searching.
+        var admin = await Login(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+        var found = (await admin.GetFromJsonAsync<List<AdminUser>>($"/api/admin/users?q={Uri.EscapeDataString(bMe.Email)}", Json))!;
+        Assert.AreEqual(bMe.Id, found.Single().Id);
+    }
+
+    [TestMethod]
     public async Task Emergency_request_matches_notifies_and_shares_contact_only_after_accept()
     {
         var (lat, lng) = RandomPlace();
@@ -305,7 +323,7 @@ public sealed class ApiTests
         Assert.AreEqual(ResponseStatus.Donated, after.Responses.Single(r => r.Id == accepted.Id).Status);
 
         var me = (await donor.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!;
-        Assert.AreEqual(DateOnly.FromDateTime(DateTime.UtcNow), me.LastDonationDate);
+        Assert.AreEqual(BloodConnect.Api.Domain.Eligibility.Today, me.LastDonationDate);
         Assert.IsNotNull(me.EligibleFrom);
         var history = (await donor.GetFromJsonAsync<List<DonationRow>>("/api/auth/donations", Json))!;
         Assert.HasCount(1, history);

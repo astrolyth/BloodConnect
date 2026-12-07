@@ -49,7 +49,7 @@ public static class AuthEndpoints
     public static void MapAuth(this RouteGroupBuilder api)
     {
         var auth = api.MapGroup("/auth");
-        auth.MapPost("/register", Register);
+        auth.MapPost("/register", Register).RequireRateLimiting(RateLimits.SignUp);
         auth.MapPost("/login", Login);
         auth.MapPost("/logout", async (SignInManager<AppUser> signIn) =>
         {
@@ -63,7 +63,7 @@ public static class AuthEndpoints
         var me = auth.MapGroup("").RequireAuthorization();
         me.MapGet("/me", GetMe);
         me.MapPut("/availability", SetAvailability);
-        me.MapPut("/profile", UpdateProfile);
+        me.MapPut("/profile", UpdateProfile).RequireRateLimiting(RateLimits.Email); // an email change sends mail
         me.MapPost("/confirm/resend", ResendConfirmation).RequireRateLimiting(RateLimits.Email);
         me.MapGet("/donations", Donations);
     }
