@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BLOOD_GROUPS } from './api';
 import { isAdmin, isStaff, useAuth } from './auth';
 import { getLang, setLang, t } from './i18n';
+import { usePlaceSuggestions, type Point } from './geo';
 import { navigate } from './router';
 
 export const spring = { type: 'spring', stiffness: 520, damping: 38 } as const;
@@ -222,5 +223,23 @@ export function LangSwitch() {
       aria-label={bn ? 'Switch to English' : 'বাংলায় দেখুন'}>
       {bn ? 'English' : 'বাংলা'}
     </button>
+  );
+}
+
+/**
+ * A text input that suggests places as you type. Picking one reports its coordinates; typing anything else reports null.
+ * shortcut: native <datalist> keeps keyboard and screen-reader support for free, but browsers hide suggestions that don't
+ * contain the typed text, so Photon's fuzzy matches can be dropped; switch to a custom listbox if that bites.
+ */
+export function PlaceInput({ value, onValue, onPlace, hospitals, ...rest }:
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> & { id: string; value: string; onValue(v: string): void; onPlace(p: Point | null): void; hospitals?: boolean }) {
+  const places = usePlaceSuggestions(value, hospitals);
+  const listId = `${rest.id}-places`;
+  return (
+    <>
+      <input {...rest} value={value} list={listId} autoComplete="off"
+        onChange={e => { onValue(e.target.value); onPlace(places.find(p => p.label === e.target.value)?.point ?? null); }} />
+      <datalist id={listId}>{places.map(p => <option key={p.label} value={p.label} />)}</datalist>
+    </>
   );
 }

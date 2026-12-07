@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, errorText, formatDate, formatDateTime, type DonationRow, type InboxItem, type Me } from '../api';
 import { useAuth, useRequireAuth } from '../auth';
-import { Icon, Modal, Switch, spring } from '../components';
+import { Icon, Modal, PlaceInput, Switch, spring } from '../components';
 import { useLocator } from '../geo';
 import { t } from '../i18n';
 import { useRefresh } from '../notifications';
@@ -255,7 +255,7 @@ function EditForm({ me, onSaved, onCancel }: { me: Me; onSaved(me: Me): void; on
       <div className="field">
         <label htmlFor="edit-address">{t('Where you live')}</label>
         <div className="input-row">
-          <input id="edit-address" className="input" required maxLength={300} {...field('address')} />
+          <PlaceInput id="edit-address" className="input" required maxLength={300} value={form.address} onValue={address => setForm(f => ({ ...f, address }))} onPlace={locator.pick} />
           <button type="button" className="icon-btn" aria-label={t('Use my current location')} title={t('Use my current location')} onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}><Icon name="locate" /></button>
         </div>
         {locator.status && <p className="hint" role="status">{locator.status}</p>}

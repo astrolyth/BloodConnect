@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, errorText, formatDateTime, URGENCIES, type Dashboard, type DonorResult, type RequestDetail, type Urgency } from '../api';
 import { isStaff, useRequireAuth } from '../auth';
-import { Icon, Segmented, TypePicker, spring } from '../components';
+import { Icon, PlaceInput, Segmented, TypePicker, spring } from '../components';
 import { useLocator } from '../geo';
 import { num, t } from '../i18n';
 import { NightMap } from '../map';
@@ -95,6 +95,7 @@ function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
         latitude: point.lat, longitude: point.lng,
       });
       setForm(empty);
+      locator.pick(null); // the next request starts with no picked hospital
       onCreated(created.id);
     } catch (err) {
       setError(errorText(err));
@@ -106,11 +107,11 @@ function NewRequestForm({ onCreated }: { onCreated(id: number): void }) {
   return (
     <form className="card form" onSubmit={submit}>
       <h2 className="h3">{t('New request')}</h2>
-      <div className="field"><label htmlFor="req-hospital">{t('Hospital')}</label><input id="req-hospital" className="input" required maxLength={200} value={form.hospital} onChange={set('hospital')} /></div>
+      <div className="field"><label htmlFor="req-hospital">{t('Hospital')}</label><PlaceInput id="req-hospital" className="input" required maxLength={200} hospitals value={form.hospital} onValue={hospital => setForm(f => ({ ...f, hospital }))} onPlace={locator.pick} /></div>
       <div className="field">
         <label htmlFor="req-location">{t('Hospital location')}</label>
         <div className="input-row">
-          <input id="req-location" className="input" placeholder={t('Area and city, if not in the name')} value={form.location} onChange={set('location')} />
+          <PlaceInput id="req-location" className="input" placeholder={t('Area and city, if not in the name')} value={form.location} onValue={location => setForm(f => ({ ...f, location }))} onPlace={locator.pick} />
           <button type="button" className="icon-btn" aria-label={t('Use my current location')} title={t('Use my current location')} onClick={() => locator.locate(a => setForm(f => ({ ...f, location: a })))}><Icon name="locate" /></button>
         </div>
         {locator.status && <p className="hint" role="status">{locator.status}</p>}

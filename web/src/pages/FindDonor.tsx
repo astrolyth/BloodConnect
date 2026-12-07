@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, errorText, type DonorResult } from '../api';
-import { Icon, Segmented, TypePicker, spring } from '../components';
+import { Icon, PlaceInput, Segmented, TypePicker, spring } from '../components';
 import { currentPosition, geocode, type Point } from '../geo';
 import { t } from '../i18n';
 import { NightMap } from '../map';
@@ -15,6 +15,7 @@ export default function FindDonor() {
   const [place, setPlace] = useState(params.get('location') ?? '');
   const [radiusKm, setRadiusKm] = useState(Number(params.get('radiusKm') ?? 10));
   const [availability, setAvailability] = useState<Availability>((params.get('availability') as Availability) ?? '');
+  const [picked, setPicked] = useState<Point | null>(null);
   const [center, setCenter] = useState<Point | null>(null);
   const [donors, setDonors] = useState<DonorResult[]>([]);
   const [status, setStatus] = useState<{ busy: boolean; error?: string }>({ busy: false });
@@ -37,7 +38,7 @@ export default function FindDonor() {
   const searchPlace = async () => {
     if (!place.trim()) return run(null);
     setStatus({ busy: true });
-    const point = await geocode(place);
+    const point = picked ?? await geocode(place);
     if (!point) return setStatus({ busy: false, error: t('We couldn\'t find "{place}". Try the area and city, or use your current location.', { place }) });
     run(point);
   };
@@ -75,7 +76,7 @@ export default function FindDonor() {
           <div className="field">
             <label htmlFor="find-place">{t('Hospital or area')}</label>
             <div className="input-row">
-              <input id="find-place" className="input" placeholder={t('e.g. Gulshan, Dhaka')} value={place} onChange={e => setPlace(e.target.value)} />
+              <PlaceInput id="find-place" className="input" placeholder={t('e.g. Gulshan, Dhaka')} value={place} onValue={setPlace} onPlace={setPicked} />
               <button type="button" className="icon-btn" aria-label={t('Search near my current location')} title={t('Near me')} onClick={searchHere}><Icon name="locate" /></button>
             </div>
           </div>

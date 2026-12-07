@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, errorText, type Me } from '../api';
 import { useAuth } from '../auth';
 import { t } from '../i18n';
-import { Icon, TypePicker } from '../components';
+import { Icon, PlaceInput, TypePicker } from '../components';
 import { useLocator } from '../geo';
 import { Link, navigate } from '../router';
 import { AuthLayout } from './AuthLayout';
@@ -52,7 +52,8 @@ export default function Register() {
         <div className="field">
           <label htmlFor="reg-address">{t('Where you live')}</label>
           <div className="input-row">
-            <input id="reg-address" className="input" required maxLength={300} autoComplete="street-address" placeholder={t('Area and city')} {...field('address')} />
+            <PlaceInput id="reg-address" className="input" required maxLength={300} placeholder={t('Area and city')}
+              value={form.address} onValue={address => setForm(f => ({ ...f, address }))} onPlace={locator.pick} />
             <button type="button" className="icon-btn" aria-label={t('Use my current location')} title={t('Use my current location')} onClick={() => locator.locate(a => setForm(f => ({ ...f, address: a })))}>
               <Icon name="locate" />
             </button>
