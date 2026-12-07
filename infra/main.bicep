@@ -12,6 +12,9 @@ param location string = resourceGroup().location
 @description('The Azure SQL free offer is not available in every region; override if deployment says so.')
 param sqlLocation string = location
 
+@description('The free (F1) App Service quota is 0 in some regions on new subscriptions; put the website where it is allowed.')
+param webLocation string = location
+
 param sqlAdminLogin string = 'bcadmin'
 
 @secure()
@@ -89,7 +92,7 @@ resource db 'Microsoft.Sql/servers/databases@2023-08-01' = {
 
 resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: '${name}-plan-${suffix}'
-  location: location
+  location: webLocation
   kind: 'linux'
   sku: { name: 'F1', tier: 'Free' }
   properties: { reserved: true }
@@ -97,7 +100,7 @@ resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
 
 resource web 'Microsoft.Web/sites@2024-04-01' = {
   name: siteName
-  location: location
+  location: webLocation
   kind: 'app,linux'
   properties: {
     serverFarmId: plan.id

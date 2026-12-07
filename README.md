@@ -154,7 +154,7 @@ The image is a single container (React build + API) on `mcr.microsoft.com/dotnet
 | App Service | F1 Free (Linux) | $0 | 60 CPU-min/day, 1 GB RAM, sleeps after ~20 min idle (first request wakes it), no custom-domain TLS |
 | Azure SQL Database | Free offer (serverless) | $0 | 100k vCore-seconds + 32 GB per month; auto-pauses when idle (first query after a pause takes a few seconds; the app retries automatically) |
 | Application Insights | Pay-as-you-go | $0 | Ingestion capped at 0.1 GB/day, under the 5 GB/month free allowance |
-| Azure DevOps | Basic (≤5 users) | $0 | One free Microsoft-hosted pipeline job; new organizations must [request the free grant](https://aka.ms/azpipelines-parallelism-request) |
+| Azure DevOps | Basic (≤5 users) | $0 | One free Microsoft-hosted pipeline job (1,800 min/month), granted once the organization is linked to an Azure subscription under **Organization settings → Billing**. Linking costs nothing while paid counts stay at 0 |
 
 **One-time setup**
 

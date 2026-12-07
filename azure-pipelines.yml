@@ -15,7 +15,8 @@ variables:
   azureServiceConnection: bloodconnect-azure
   resourceGroup: rg-bloodconnect
   location: southeastasia
-  adminEmail: admin@bloodconnect.app
+  webLocation: eastasia  # free web plan quota is 0 in southeastasia on this subscription
+  adminEmail: ridwan.dev1@outlook.com
   # Optional email (confirmation + password reset). Leave smtpHost empty to deploy without email;
   # set smtpPassword as a secret pipeline variable when you use it.
   smtpHost: ''
@@ -121,7 +122,7 @@ stages:
                       app=$(az deployment group create \
                         --resource-group $(resourceGroup) \
                         --template-file $(Pipeline.Workspace)/drop/infra/main.bicep \
-                        --parameters sqlAdminPassword="$SQL_ADMIN_PASSWORD" adminEmail="$(adminEmail)" adminPassword="$ADMIN_PASSWORD" \
+                        --parameters webLocation="$(webLocation)" sqlAdminPassword="$SQL_ADMIN_PASSWORD" adminEmail="$(adminEmail)" adminPassword="$ADMIN_PASSWORD" \
                                      smtpHost="$(smtpHost)" smtpUser="$(smtpUser)" smtpPassword="$SMTP_PASSWORD" emailFrom="$(emailFrom)" \
                         --query properties.outputs.webAppName.value --output tsv)
                       echo "##vso[task.setvariable variable=webAppName]$app"
