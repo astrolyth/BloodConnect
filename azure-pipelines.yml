@@ -19,9 +19,9 @@ variables:
   adminEmail: ridwan.dev1@outlook.com
   # Optional email (confirmation + password reset). Leave smtpHost empty to deploy without email;
   # set smtpPassword as a secret pipeline variable when you use it.
-  smtpHost: ''
-  smtpUser: ''
-  emailFrom: ''
+  smtpHost: smtp.gmail.com
+  smtpUser: bloodconnect2027@gmail.com
+  emailFrom: BloodConnect <bloodconnect2027@gmail.com>
   dotnetVersion: 10.0.x
   nodeVersion: 24.x
   # Throwaway SQL Server container that lives only on the build agent.
