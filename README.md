@@ -36,7 +36,7 @@ Built with **ASP.NET Core (.NET 10)**, **React + TypeScript**, and **Azure SQL**
 | **Donation log** | The coordinator taps *Record donation* for a donor who gave blood. That starts the donor's waiting period (they drop out of matching by themselves), adds it to their donation history, and closes the request once enough units are donated. |
 | **Live coordinator map** | The request view shows the hospital, the search radius and accepted donors (at ~1 km precision) on the 3D map, updating live as donors respond. |
 | **Escalation** | If a Critical request is still short of accepted donors after 15 minutes (Urgent: 60), the radius doubles, up to 100 km, and only the newly reached donors are alerted. |
-| **Email confirmation and password reset** | ASP.NET Identity tokens, sent over any SMTP relay. Unconfirmed donors are hidden from search and matching (stops fake sign-ups). Forgot-password never reveals whether an email is registered, and both email endpoints are rate-limited. |
+| **Email confirmation and password reset** | ASP.NET Identity tokens, sent over any SMTP relay. With email on, donors log in only after confirming, and sign-up, login and forgot-password answer the same whether or not an email is registered (the owner of a taken address gets an email instead). Login, confirm, reset and the email endpoints are rate-limited per client. |
 | **Bangla** | Every screen in English or Bangla (switch in the top bar, remembered per browser), with Bangla digits and dates, Bangla place names on the map, and Bangla push notifications. |
 | **Roles** | `Donor` (everyone who registers), `Coordinator` (posts requests), `Admin` (promotes coordinators, reads the audit log). |
 
@@ -162,7 +162,11 @@ The image is a single container (React build + API) on `mcr.microsoft.com/dotnet
 2. **Project settings → Service connections → New → Azure Resource Manager**, name it `bloodconnect-azure` (or change `azureServiceConnection` in the YAML).
 3. On the pipeline, add **secret** variables `sqlAdminPassword` (Azure SQL rules: 8+ chars, 3 of upper/lower/digit/symbol) and `adminPassword`.
 4. Adjust `resourceGroup`, `location` and `adminEmail` at the top of `azure-pipelines.yml`.
-5. Run the pipeline. On `main`, it provisions everything with Bicep (idempotent) and deploys. The site URL is printed by the Bicep step and shown in the App Service resource.
+5. **Lock down who can deploy** (the YAML's `main`-only condition can be edited by anyone who runs changed YAML, so the real gate is here):
+   - **Pipelines → Environments → `production` → Approvals and checks**: add an **Approval**, and **Branch control** allowing only `refs/heads/main`.
+   - **Service connections → `bloodconnect-azure` → Security**: turn off *Grant access permission to all pipelines* and allow only this pipeline. Under **Approvals and checks**, add **Branch control** for `refs/heads/main`.
+   - **Pipeline → Edit → Triggers → Pull request validation**: leave *Make secrets available to builds of forks* off and turn on *Require a team member's comment before building a pull request*.
+6. Run the pipeline. On `main`, it provisions everything with Bicep (idempotent) and deploys. The site URL is printed by the Bicep step and shown in the App Service resource.
 
 **Email (optional).** Set `smtpHost`, `smtpUser` and `emailFrom` at the top of `azure-pipelines.yml` and add a secret `smtpPassword` variable. Any SMTP relay works; [Azure Communication Services](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/send-email-smtp) has an SMTP endpoint and a free Azure-managed sender domain. Without SMTP the site works, but donors aren't asked to confirm their email and password reset emails aren't sent.
 
@@ -176,8 +180,8 @@ All endpoints are under `/api`. Errors are [ProblemDetails](https://www.rfc-edit
 
 | Method | Path | Who | Purpose |
 |---|---|---|---|
-| POST | `/auth/register` | anyone | Create donor account, sign in |
-| POST | `/auth/login` · `/auth/logout` | anyone | Cookie sign-in / sign-out |
+| POST | `/auth/register` | anyone | Create donor account: 202 "check your inbox" when email confirmation is on, otherwise sign in |
+| POST | `/auth/login` · `/auth/logout` | anyone | Cookie sign-in (rate-limited; one 401 for every failure) / sign-out |
 | POST | `/auth/confirm` | anyone | Confirm email with the token from the email link |
 | POST | `/auth/forgot` · `/auth/reset` | anyone | Send a reset link (always 204, rate-limited) / set a new password with its token |
 | POST | `/auth/confirm/resend` | signed in | Send the confirmation email again (rate-limited) |

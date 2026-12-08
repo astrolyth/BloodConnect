@@ -37,7 +37,7 @@ export function Confirm() {
       {state === 'failed' && (
         <div className="stack-sm">
           <p className="error" role="alert">{error}</p>
-          <p className="muted">{t('Log in and use "Send the link again" on your profile to get a new one.')}</p>
+          <p className="muted">{t('Lost the link, or did it expire? Use "Forgot your password?" on the login page: setting a new password also confirms your email.')}</p>
           <Link to="/login" className="btn btn-ghost btn-block">{t('Log in')}</Link>
         </div>
       )}

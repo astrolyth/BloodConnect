@@ -12,6 +12,7 @@ export default function Register() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', bloodGroup: '', address: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const locator = useLocator();
   const field = (key: keyof typeof form) => ({ value: form[key], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value }) });
 
@@ -21,7 +22,9 @@ export default function Register() {
     setError('');
     try {
       const point = await locator.resolve(form.address);
-      const me = await api<Me>('/api/auth/register', 'POST', { ...form, latitude: point?.lat ?? null, longitude: point?.lng ?? null });
+      // A profile back means signed in (no email confirmation on this server); 202 with no body means "check your inbox".
+      const me = await api<Me | undefined>('/api/auth/register', 'POST', { ...form, latitude: point?.lat ?? null, longitude: point?.lng ?? null });
+      if (!me) return setSent(true);
       setMe(me);
       navigate('/profile');
     } catch (err) {
@@ -30,6 +33,12 @@ export default function Register() {
       setBusy(false);
     }
   };
+
+  if (sent) return (
+    <AuthLayout title={t('Check your inbox')} intro={t('We sent a link to {email}. Open it to confirm your email, then log in.', { email: form.email })}>
+      <Link to="/login" className="btn btn-primary btn-block">{t('Log in')}</Link>
+    </AuthLayout>
+  );
 
   return (
     <AuthLayout title={t('Become a donor')} intro={t('Takes a minute. Your contact details stay hidden until you accept a request.')}>

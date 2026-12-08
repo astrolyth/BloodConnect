@@ -20,17 +20,23 @@ public sealed class ApiTests
 
     static HttpClient Client() => ApiFactory.App.CreateClient(); // own cookie jar per client
 
-    /// <summary>Registers a donor and, unless told not to, follows the link in their confirmation email.</summary>
-    static async Task<(HttpClient Client, MeResponse Me)> RegisterDonor(string group, double lat, double lng, string? name = null, bool confirm = true)
+    /// <summary>Registers a donor, follows the link in their confirmation email, and logs in.</summary>
+    static async Task<(HttpClient Client, MeResponse Me)> RegisterDonor(string group, double lat, double lng, string? name = null)
     {
-        var client = Client();
+        var email = await RegisterUnconfirmed(group, lat, lng, name);
+        await Confirm(Client(), email);
+        var client = await Login(email, "password123");
+        return (client, (await client.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!);
+    }
+
+    /// <summary>Registers a donor without confirming; sign-in waits for confirmation, so only the email comes back.</summary>
+    static async Task<string> RegisterUnconfirmed(string group, double lat, double lng, string? name = null)
+    {
         var email = $"{Guid.NewGuid():N}@test.local";
-        var res = await client.PostAsJsonAsync("/api/auth/register",
+        var res = await Client().PostAsJsonAsync("/api/auth/register",
             new RegisterRequest(name ?? "Test Donor", email, "+8801712345678", "password123", group, "1 Test Road", lat, lng));
-        Assert.AreEqual(HttpStatusCode.OK, res.StatusCode, await res.Content.ReadAsStringAsync());
-        var me = (await res.Content.ReadFromJsonAsync<MeResponse>(Json))!;
-        if (confirm) await Confirm(client, email);
-        return (client, me);
+        Assert.AreEqual(HttpStatusCode.Accepted, res.StatusCode, await res.Content.ReadAsStringAsync());
+        return email;
     }
 
     static string LinkIn(string to, string path)
@@ -87,7 +93,7 @@ public sealed class ApiTests
     }
 
     [TestMethod]
-    public async Task Register_signs_in_and_me_returns_the_profile()
+    public async Task Register_confirm_and_login_return_the_profile()
     {
         var (client, me) = await RegisterDonor("A+", 23.8, 90.4, "Jane Doe");
         Assert.Contains(Roles.Donor, me.Roles);
@@ -106,12 +112,48 @@ public sealed class ApiTests
     }
 
     [TestMethod]
-    public async Task Register_rejects_a_duplicate_email()
+    public async Task Register_answers_the_same_for_a_new_and_a_taken_email()
     {
         var email = $"{Guid.NewGuid():N}@test.local";
         var body = new RegisterRequest("X", email, "+8801712345678", "password123", "O+", "Road", null, null);
-        Assert.AreEqual(HttpStatusCode.OK, (await Client().PostAsJsonAsync("/api/auth/register", body)).StatusCode);
-        Assert.AreEqual(HttpStatusCode.BadRequest, (await Client().PostAsJsonAsync("/api/auth/register", body)).StatusCode);
+        var first = await Client().PostAsJsonAsync("/api/auth/register", body);
+        var second = await Client().PostAsJsonAsync("/api/auth/register", body);
+
+        Assert.AreEqual(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.AreEqual(HttpStatusCode.Accepted, second.StatusCode);
+        Assert.AreEqual(await first.Content.ReadAsStringAsync(), await second.Content.ReadAsStringAsync());
+        Assert.IsFalse(first.Headers.Contains("Set-Cookie") || second.Headers.Contains("Set-Cookie"));
+        Assert.IsTrue(ApiFactory.Mail.Any(m => m.To == email && m.Subject == "You already have a BloodConnect account"));
+    }
+
+    [TestMethod]
+    public async Task Login_failures_look_the_same_for_unknown_locked_and_unconfirmed_accounts()
+    {
+        var (_, locked) = await RegisterDonor("A-", 0, 0);
+        for (var i = 0; i < 5; i++) await Client().PostAsJsonAsync("/api/auth/login", new LoginRequest(locked.Email, "wrong-password"));
+        var unconfirmed = await RegisterUnconfirmed("A-", 0, 0);
+
+        foreach (var (email, password) in new[] { (locked.Email, "password123"), (unconfirmed, "password123"), ($"{Guid.NewGuid():N}@test.local", "password123") })
+        {
+            var res = await Client().PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password));
+            Assert.AreEqual(HttpStatusCode.Unauthorized, res.StatusCode, email);
+            Assert.AreEqual("Invalid email or password.", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        }
+    }
+
+    [TestMethod]
+    public async Task Login_is_rate_limited_by_the_ip_the_front_end_appended_not_by_what_the_client_wrote()
+    {
+        var ip = $"198.51.100.{Random.Shared.Next(1, 255)}";
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 11; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login") { Content = JsonContent.Create(new LoginRequest("nobody@test.local", "x")) };
+            req.Headers.Add("X-Forwarded-For", $"203.0.113.{i}, {ip}"); // a fresh fake entry each time, then the real hop
+            statuses.Add((await Client().SendAsync(req)).StatusCode);
+        }
+        Assert.AreEqual(10, statuses.Count(s => s == HttpStatusCode.Unauthorized));
+        Assert.AreEqual(HttpStatusCode.TooManyRequests, statuses[^1]);
     }
 
     [TestMethod]
@@ -126,6 +168,7 @@ public sealed class ApiTests
     public async Task Search_returns_compatible_nearby_donors_without_contact_details()
     {
         var (lat, lng) = RandomPlace();
+        (lat, lng) = (Math.Round(lat, 2), Math.Round(lng, 2)); // on the ~1 km grid search measures to, so the distance is exact
         await RegisterDonor("O-", lat + 0.01, lng, "Rahim Ahmed");
         await RegisterDonor("A+", lat + 0.01, lng);   // can't give to O-
         await RegisterDonor("O-", lat + 1.5, lng);    // ~165 km away
@@ -245,23 +288,24 @@ public sealed class ApiTests
     public async Task Unconfirmed_donor_is_hidden_from_search_until_they_confirm()
     {
         var (lat, lng) = RandomPlace();
-        var (client, me) = await RegisterDonor("B-", lat, lng, "Pending Person", confirm: false);
-        Assert.IsFalse(me.EmailConfirmed);
+        var email = await RegisterUnconfirmed("B-", lat, lng, "Pending Person");
 
         async Task<int> Found() => (await Client().GetFromJsonAsync<List<DonorResult>>($"/api/donors?bloodGroup=B-&lat={lat}&lng={lng}&radiusKm=5", Json))!
             .Count(d => d.DisplayName == "Pending P.");
         Assert.AreEqual(0, await Found());
 
-        await Confirm(client, me.Email);
+        await Confirm(Client(), email);
         Assert.AreEqual(1, await Found());
+        var client = await Login(email, "password123");
         Assert.IsTrue((await client.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.EmailConfirmed);
     }
 
     [TestMethod]
     public async Task Confirmation_rejects_a_tampered_token()
     {
-        var (client, me) = await RegisterDonor("O+", 0, 0, confirm: false);
-        var res = await client.PostAsJsonAsync("/api/auth/confirm", new ConfirmEmailRequest(me.Id, "bm90LWEtdG9rZW4"));
+        var email = await RegisterUnconfirmed("O+", 0, 0);
+        var userId = Query(LinkIn(email, "/confirm"), "userId");
+        var res = await Client().PostAsJsonAsync("/api/auth/confirm", new ConfirmEmailRequest(userId, "bm90LWEtdG9rZW4"));
         Assert.AreEqual(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
@@ -337,6 +381,11 @@ public sealed class ApiTests
         var dashboard = (await coordinator.GetFromJsonAsync<Dashboard>("/api/dashboard", Json))!;
         var row = dashboard.Requests.Single(r => r.Id == requestId);
         Assert.AreEqual((1, 1), (row.Accepted, row.Donated));
+
+        // A profile save (even from a form opened before the donation) can't clear or backdate the recorded donation.
+        var save = await donor.PutAsJsonAsync("/api/auth/profile", new ProfileRequest(me.Name, me.Email, me.Phone!, me.Address, me.Latitude, me.Longitude, null));
+        Assert.AreEqual(HttpStatusCode.OK, save.StatusCode, await save.Content.ReadAsStringAsync());
+        Assert.AreEqual(BloodConnect.Api.Domain.Eligibility.Today, (await donor.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.LastDonationDate);
         _ = donorMe;
     }
 
@@ -368,6 +417,61 @@ public sealed class ApiTests
         await worker.RunOnceAsync(now);
         var after = await db.Requests.Where(r => r.Id == requestId).Select(r => r.Escalations).SingleAsync();
         return after - before;
+    }
+
+    [TestMethod]
+    public async Task Search_measures_to_the_rounded_pin_so_varying_the_radius_cannot_locate_a_home()
+    {
+        var (lat, lng) = RandomPlace();
+        var (pinLat, pinLng) = (Math.Round(lat, 2), Math.Round(lng, 2));
+        await RegisterDonor("AB-", pinLat + 0.004, pinLng, "Hidden Home"); // stored ~450 m from its rounded pin
+
+        async Task<bool> Found(double fromLat) => (await Client().GetFromJsonAsync<List<DonorResult>>(
+            $"/api/donors?bloodGroup=AB-&lat={fromLat}&lng={pinLng}&radiusKm=1", Json))!.Any(d => d.DisplayName == "Hidden H.");
+        Assert.IsTrue(await Found(pinLat));
+        Assert.IsFalse(await Found(pinLat + 0.004 + 0.0085), "0.95 km from the real home but 1.4 km from the pin");
+    }
+
+    [TestMethod]
+    public async Task Changing_email_voids_links_sent_to_the_old_address_and_keeps_the_session()
+    {
+        var (client, me) = await RegisterDonor("A+", 0, 0);
+        var oldLink = LinkIn(me.Email, "/confirm");
+        var newEmail = $"{Guid.NewGuid():N}@test.local";
+
+        var res = await client.PutAsJsonAsync("/api/auth/profile", new ProfileRequest(me.Name, newEmail, me.Phone!, me.Address, me.Latitude, me.Longitude, me.LastDonationDate));
+        Assert.AreEqual(HttpStatusCode.OK, res.StatusCode, await res.Content.ReadAsStringAsync());
+        var replay = await Client().PostAsJsonAsync("/api/auth/confirm", new ConfirmEmailRequest(Query(oldLink, "userId"), Query(oldLink, "token")));
+        Assert.AreEqual(HttpStatusCode.BadRequest, replay.StatusCode, "a link sent to the old address must not confirm the new one");
+
+        var after = (await client.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!;
+        Assert.AreEqual((newEmail, false), (after.Email, after.EmailConfirmed));
+        await Confirm(Client(), newEmail);
+    }
+
+    [TestMethod]
+    public async Task Emails_never_carry_the_name_a_stranger_typed()
+    {
+        var email = $"{Guid.NewGuid():N}@test.local";
+        await Client().PostAsJsonAsync("/api/auth/register", new RegisterRequest("Ali\n\nURGENT: verify at https://evil.test/x", email, "+8801712345678", "password123", "O+", "Road", null, null));
+        await Client().PostAsJsonAsync("/api/auth/forgot", new ForgotPasswordRequest(email));
+
+        var mails = ApiFactory.Mail.Where(m => m.To == email).ToList();
+        Assert.HasCount(2, mails);
+        Assert.IsFalse(mails.Any(m => m.Body.Contains("evil.test")));
+    }
+
+    [TestMethod]
+    public async Task Push_subscriptions_are_capped_per_user_keeping_the_newest()
+    {
+        var (donor, me) = await RegisterDonor("O+", 0, 0);
+        var endpoints = Enumerable.Range(0, PushEndpoints.MaxPerUser + 2).Select(i => $"https://fcm.googleapis.com/fcm/send/cap-{i}-{Guid.NewGuid():N}").ToList();
+        foreach (var e in endpoints)
+            Assert.AreEqual(HttpStatusCode.NoContent, (await donor.PostAsJsonAsync("/api/push/subscribe", new PushSubscribeRequest(e))).StatusCode);
+
+        await using var scope = ApiFactory.App.Services.CreateAsyncScope();
+        var kept = await scope.ServiceProvider.GetRequiredService<AppDbContext>().PushSubscriptions.Where(s => s.UserId == me.Id).Select(s => s.Endpoint).ToListAsync();
+        CollectionAssert.AreEquivalent(endpoints.TakeLast(PushEndpoints.MaxPerUser).ToList(), kept);
     }
 
     [TestMethod]

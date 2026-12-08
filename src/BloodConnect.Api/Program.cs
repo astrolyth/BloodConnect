@@ -21,6 +21,8 @@ builder.Services.AddIdentity<AppUser, IdentityRole>(o =>
         o.Password.RequireNonAlphanumeric = false;
         o.Password.RequireUppercase = false;
         o.User.RequireUniqueEmail = true;
+        // With email confirmation on, sign-in waits for it, so register can answer the same for new and taken addresses.
+        o.SignIn.RequireConfirmedEmail = builder.Configuration.GetValue("Email:RequireConfirmed", true);
     })
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders(); // email confirmation and password reset tokens
@@ -59,6 +61,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<EscalationWorker>(
 
 // App Service terminates TLS in front of the app: take the client IP (for rate limits) and https (for Secure cookies)
 // from the one hop it adds. ForwardLimit = 1 ignores anything the client wrote into those headers itself.
+// This must be the only forwarded-headers pass: never also set ASPNETCORE_FORWARDEDHEADERS_ENABLED, or a second pass
+// would take the client's own X-Forwarded-For entry as its IP.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -73,6 +77,7 @@ builder.Services.AddRateLimiter(o =>
     // Looser than Email: a blood drive can sign up many donors from one shared (carrier NAT) address.
     o.AddPolicy(RateLimits.SignUp, ctx => PerClient(ctx, 20, TimeSpan.FromHours(1)));
     o.AddPolicy(RateLimits.Search, ctx => PerClient(ctx, 60, TimeSpan.FromMinutes(1)));
+    o.AddPolicy(RateLimits.Login, ctx => PerClient(ctx, 10, TimeSpan.FromMinutes(1)));
 
     // Per signed-in user, else per IP. No IP only happens in-process (integration tests); App Service always sets one.
     static RateLimitPartition<string> PerClient(HttpContext ctx, int permits, TimeSpan window) =>

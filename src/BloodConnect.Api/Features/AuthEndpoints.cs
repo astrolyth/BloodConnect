@@ -20,7 +20,7 @@ public record RegisterRequest(
     [Range(-90, 90)] double? Latitude,
     [Range(-180, 180)] double? Longitude);
 
-public record LoginRequest([Required, EmailAddress] string Email, [Required] string Password);
+public record LoginRequest([Required, EmailAddress] string Email, [Required, StringLength(128)] string Password);
 
 public record AvailabilityRequest(bool IsAvailable);
 
@@ -50,15 +50,15 @@ public static class AuthEndpoints
     {
         var auth = api.MapGroup("/auth");
         auth.MapPost("/register", Register).RequireRateLimiting(RateLimits.SignUp);
-        auth.MapPost("/login", Login);
+        auth.MapPost("/login", Login).RequireRateLimiting(RateLimits.Login);
         auth.MapPost("/logout", async (SignInManager<AppUser> signIn) =>
         {
             await signIn.SignOutAsync();
             return Results.NoContent();
         });
-        auth.MapPost("/confirm", ConfirmEmail);
+        auth.MapPost("/confirm", ConfirmEmail).RequireRateLimiting(RateLimits.Login);
         auth.MapPost("/forgot", ForgotPassword).RequireRateLimiting(RateLimits.Email);
-        auth.MapPost("/reset", ResetPassword);
+        auth.MapPost("/reset", ResetPassword).RequireRateLimiting(RateLimits.Login);
 
         var me = auth.MapGroup("").RequireAuthorization();
         me.MapGet("/me", GetMe);
@@ -83,7 +83,7 @@ public static class AuthEndpoints
             var token = Encode(await users.GenerateEmailConfirmationTokenAsync(user));
             var link = $"{Links.Base(ctx)}/confirm?userId={Uri.EscapeDataString(user.Id)}&token={token}";
             await mailer.SendAsync(user.Email!, "Confirm your BloodConnect email",
-                $"Hi {user.Name},\n\nConfirm your email so hospitals near you can alert you when they need your blood type:\n\n{link}\n\n" +
+                $"Hello,\n\nConfirm your email so hospitals near you can alert you when they need your blood type:\n\n{link}\n\n" +
                 "If you didn't create a BloodConnect account, ignore this email.\n", ctx.RequestAborted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -118,7 +118,7 @@ public static class AuthEndpoints
             var token = Encode(await users.GeneratePasswordResetTokenAsync(user));
             var link = $"{Links.Base(ctx)}/reset?email={Uri.EscapeDataString(user.Email!)}&token={token}";
             await mailer.SendAsync(user.Email!, "Reset your BloodConnect password",
-                $"Hi {user.Name},\n\nChoose a new password here (the link works for 24 hours):\n\n{link}\n\n" +
+                $"Hello,\n\nChoose a new password here (the link works for 24 hours):\n\n{link}\n\n" +
                 "If you didn't ask for this, ignore this email. Your password stays the same.\n", ctx.RequestAborted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -154,7 +154,11 @@ public static class AuthEndpoints
             .ToListAsync();
     }
 
-    static async Task<IResult> Register(RegisterRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, IOptions<DonationOptions> opts, IMailer mailer, HttpContext ctx)
+    /// <summary>
+    /// With email confirmation on (production), always 202 "check your inbox", whether the address is new or taken,
+    /// so sign-up can't be used to find out who is registered. Without it (no SMTP), signs the new donor in straight away.
+    /// </summary>
+    static async Task<IResult> Register(RegisterRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, IOptions<DonationOptions> opts, IOptions<EmailOptions> email, IMailer mailer, HttpContext ctx)
     {
         if ((r.Latitude is null) != (r.Longitude is null))
             return Common.Invalid("location", "Latitude and longitude must be given together.");
@@ -165,23 +169,64 @@ public static class AuthEndpoints
             Name = r.Name.Trim(), BloodGroup = r.BloodGroup, Address = r.Address.Trim(),
             Latitude = r.Latitude, Longitude = r.Longitude,
         };
+        var confirmFirst = email.Value.RequireConfirmed;
         var created = await users.CreateAsync(user, r.Password);
-        if (!created.Succeeded) return created.ToProblem();
+        if (!created.Succeeded)
+        {
+            if (confirmFirst && created.Errors.All(e => e.Code is nameof(IdentityErrorDescriber.DuplicateEmail) or nameof(IdentityErrorDescriber.DuplicateUserName)))
+            {
+                await SendAlreadyRegistered(r.Email, mailer, ctx);
+                return Results.Accepted();
+            }
+            return created.ToProblem();
+        }
 
         await users.AddToRoleAsync(user, Roles.Donor);
-        await signIn.SignInAsync(user, isPersistent: true);
         await SendConfirmation(user, users, mailer, ctx);
+        if (confirmFirst) return Results.Accepted(); // they log in after following the link
+        await signIn.SignInAsync(user, isPersistent: true);
         return Results.Ok(await ToMe(user, users, opts.Value));
     }
 
+    /// <summary>The owner of a taken address hears about the attempt; the caller sees the same 202 as a new sign-up.</summary>
+    static async Task SendAlreadyRegistered(string to, IMailer mailer, HttpContext ctx)
+    {
+        try
+        {
+            var site = Links.Base(ctx);
+            await mailer.SendAsync(to, "You already have a BloodConnect account",
+                "Someone, probably you, tried to sign up to BloodConnect with this email, but it already has an account.\n\n" +
+                $"Log in at {site}/login, or choose a new password here:\n\n{site}/forgot?email={Uri.EscapeDataString(to)}\n\n" +
+                "If this wasn't you, ignore this email.\n", ctx.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ctx.RequestServices.GetRequiredService<ILogger<AppUser>>().LogError(ex, "Already-registered notice failed");
+        }
+    }
+
+    static string? dummyHash;
+
+    /// <summary>
+    /// One answer for every failure (unknown email, wrong password, locked out, unconfirmed), each after one password
+    /// hash, so neither the response nor its timing tells a stranger whether an account exists.
+    /// </summary>
     static async Task<IResult> Login(LoginRequest r, UserManager<AppUser> users, SignInManager<AppUser> signIn, IOptions<DonationOptions> opts)
     {
+        var failed = Results.Problem("Invalid email or password.", statusCode: 401);
+        dummyHash ??= users.PasswordHasher.HashPassword(new AppUser(), Guid.NewGuid().ToString());
+
         var user = await users.FindByEmailAsync(r.Email);
-        if (user is null) return Results.Problem("Invalid email or password.", statusCode: 401);
+        if (user is null)
+        {
+            users.PasswordHasher.VerifyHashedPassword(new AppUser(), dummyHash, r.Password);
+            return failed;
+        }
 
         var result = await signIn.PasswordSignInAsync(user, r.Password, isPersistent: true, lockoutOnFailure: true);
-        if (result.IsLockedOut) return Results.Problem("Too many failed attempts. Try again in a few minutes.", statusCode: 429);
-        if (!result.Succeeded) return Results.Problem("Invalid email or password.", statusCode: 401);
+        // Lockout and unconfirmed checks run before the password check, so spend that hash here instead.
+        if (result.IsLockedOut || result.IsNotAllowed) users.PasswordHasher.VerifyHashedPassword(user, dummyHash, r.Password);
+        if (!result.Succeeded) return failed;
 
         return Results.Ok(await ToMe(user, users, opts.Value));
     }
@@ -197,7 +242,7 @@ public static class AuthEndpoints
         return updated.Succeeded ? Results.Ok(await ToMe(user, users, opts.Value)) : updated.ToProblem();
     }
 
-    static async Task<IResult> UpdateProfile(ProfileRequest r, ClaimsPrincipal principal, UserManager<AppUser> users, IOptions<DonationOptions> opts, IMailer mailer, HttpContext ctx)
+    static async Task<IResult> UpdateProfile(ProfileRequest r, ClaimsPrincipal principal, UserManager<AppUser> users, SignInManager<AppUser> signIn, AppDbContext db, IOptions<DonationOptions> opts, IMailer mailer, HttpContext ctx)
     {
         if ((r.Latitude is null) != (r.Longitude is null))
             return Common.Invalid("location", "Latitude and longitude must be given together.");
@@ -213,12 +258,22 @@ public static class AuthEndpoints
         user.Address = r.Address.Trim();
         user.Latitude = r.Latitude;
         user.Longitude = r.Longitude;
-        user.LastDonationDate = r.LastDonationDate;
+        // A donation a hospital recorded can't be cleared or moved earlier here, so a donor (or a stale form) can't
+        // end their own waiting period early.
+        var recorded = await db.Responses.Where(x => x.DonorId == user.Id && x.Status == ResponseStatus.Donated).MaxAsync(x => x.DonatedAt);
+        var floor = recorded is { } at ? Eligibility.DateOf(at) : (DateOnly?)null;
+        user.LastDonationDate = r.LastDonationDate is { } d && (floor is null || d >= floor) ? d : floor;
 
         // UpdateAsync re-normalises email/user name and enforces their uniqueness.
         var updated = await users.UpdateAsync(user);
         if (!updated.Succeeded) return updated.ToProblem();
-        if (emailChanged) await SendConfirmation(user, users, mailer, ctx);
+        if (emailChanged)
+        {
+            // New stamp: confirmation and reset links sent to the old address stop working. Then re-issue this session's cookie.
+            await users.UpdateSecurityStampAsync(user);
+            await signIn.RefreshSignInAsync(user);
+            await SendConfirmation(user, users, mailer, ctx);
+        }
         return Results.Ok(await ToMe(user, users, opts.Value));
     }
 

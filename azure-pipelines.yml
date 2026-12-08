@@ -3,7 +3,13 @@
 # One-time setup in Azure DevOps (see README "Deploying"):
 #   1. Service connection (Azure Resource Manager) named as `azureServiceConnection` below.
 #   2. Secret pipeline variables: sqlAdminPassword, adminPassword.
-#   3. Environment named `production` (add an approval check if you want a manual gate).
+#   3. Environment named `production`.
+#   4. Required: the deploy gate lives in Azure DevOps, not in this file. Anyone who can run edited YAML (a pull
+#      request, a branch) can delete the `condition:` below, so also set:
+#      - Environment `production` → Approvals and checks: an Approval, and Branch control allowing only refs/heads/main.
+#      - Service connection → Security: turn off "Grant access permission to all pipelines" (allow only this one),
+#        and Approvals and checks: Branch control allowing only refs/heads/main.
+#      - Pipeline → Triggers → Pull request validation: forks get no secrets and need a team member's comment to build.
 
 trigger:
   branches: { include: [main] }

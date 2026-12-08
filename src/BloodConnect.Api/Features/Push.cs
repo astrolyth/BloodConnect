@@ -127,6 +127,9 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
 
 public static class PushEndpoints
 {
+    /// <summary>Each stored endpoint is one outbound send per match, so a user's devices are capped (oldest dropped).</summary>
+    public const int MaxPerUser = 10;
+
     public static void MapPush(this RouteGroupBuilder api)
     {
         var push = api.MapGroup("/push");
@@ -137,11 +140,14 @@ public static class PushEndpoints
         {
             if (!WebPush.IsPushEndpoint(r.Endpoint)) return Common.Invalid("endpoint", "Not a browser push service address.");
             var existing = await db.PushSubscriptions.FirstOrDefaultAsync(s => s.Endpoint == r.Endpoint);
-            if (existing is null) db.PushSubscriptions.Add(new PushSubscription { UserId = user.UserId(), Endpoint = r.Endpoint, CreatedAt = DateTime.UtcNow });
-            else existing.UserId = user.UserId(); // shared device: alerts follow whoever turned them on last
+            var uid = user.UserId();
+            if (existing is null) db.PushSubscriptions.Add(new PushSubscription { UserId = uid, Endpoint = r.Endpoint, CreatedAt = DateTime.UtcNow });
+            else { existing.UserId = uid; existing.CreatedAt = DateTime.UtcNow; } // shared device: alerts follow whoever turned them on last
             await db.SaveChangesAsync();
+            await db.PushSubscriptions.Where(s => s.UserId == uid).OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+                .Skip(MaxPerUser).ExecuteDeleteAsync();
             return Results.NoContent();
-        });
+        }).RequireRateLimiting(RateLimits.SignUp); // 20 an hour per user: plenty for a few devices
         me.MapPost("/unsubscribe", async (PushSubscribeRequest r, AppDbContext db, ClaimsPrincipal user) =>
         {
             var uid = user.UserId();

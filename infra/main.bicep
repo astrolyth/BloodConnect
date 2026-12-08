@@ -112,7 +112,8 @@ resource web 'Microsoft.Web/sites@2024-04-01' = {
       minTlsVersion: '1.2'
       http20Enabled: true
       appSettings: [
-        { name: 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', value: 'true' } // TLS ends at App Service's front end
+        // No ASPNETCORE_FORWARDEDHEADERS_ENABLED: Program.cs already reads the front end's forwarded headers, and a
+        // second pass would take the client's own X-Forwarded-For entry as its IP and bypass the rate limits.
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
         { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' } // codeless monitoring, no SDK in the app
         { name: 'Admin__Email', value: adminEmail }

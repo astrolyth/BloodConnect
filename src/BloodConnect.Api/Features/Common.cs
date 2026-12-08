@@ -19,6 +19,8 @@ public static class RateLimits
     public const string SignUp = nameof(SignUp);
     /// <summary>Anonymous donor search and stats: stops scraping and runaway use of the free database allowance.</summary>
     public const string Search = nameof(Search);
+    /// <summary>Login, confirm and reset: every password check is a deliberately slow hash.</summary>
+    public const string Login = nameof(Login);
 }
 
 public static class Common

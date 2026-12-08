@@ -43,6 +43,7 @@ export default function Login() {
           <input id="login-password" className="input" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
         </div>
         {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="hint">{t('Just signed up? Confirm your email first. After several wrong passwords, wait 5 minutes and try again.')}</p>}
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? t('Logging in…') : t('Log in')}</button>
       </form>
       <p className="divider">{t('New to BloodConnect?')}</p>

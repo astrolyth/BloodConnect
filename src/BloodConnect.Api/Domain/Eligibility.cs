@@ -16,5 +16,8 @@ public static class Eligibility
 
     /// <summary>Today's date in Bangladesh (UTC+6, no daylight saving), where donors and hospitals are.</summary>
     // A fixed offset needs no time zone database on the host; switch to TimeZoneInfo if the app serves other countries.
-    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6));
+    public static DateOnly Today => DateOf(DateTime.UtcNow);
+
+    /// <summary>The Bangladesh calendar date of a UTC moment.</summary>
+    public static DateOnly DateOf(DateTime utc) => DateOnly.FromDateTime(utc.AddHours(6));
 }
