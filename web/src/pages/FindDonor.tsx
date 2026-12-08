@@ -15,7 +15,11 @@ export default function FindDonor() {
   const [place, setPlace] = useState(params.get('location') ?? '');
   const [radiusKm, setRadiusKm] = useState(Number(params.get('radiusKm') ?? 10));
   const [availability, setAvailability] = useState<Availability>((params.get('availability') as Availability) ?? '');
-  const [picked, setPicked] = useState<Point | null>(null);
+  // A suggestion picked on the home page arrives as coordinates, so it isn't geocoded again.
+  const [picked, setPicked] = useState<Point | null>(() => {
+    const p = { lat: Number(params.get('lat')), lng: Number(params.get('lng')) };
+    return params.has('lat') && Number.isFinite(p.lat) && Number.isFinite(p.lng) ? p : null;
+  });
   const [center, setCenter] = useState<Point | null>(null);
   const [donors, setDonors] = useState<DonorResult[]>([]);
   const [status, setStatus] = useState<{ busy: boolean; error?: string }>({ busy: false });

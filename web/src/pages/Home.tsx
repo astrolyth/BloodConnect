@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { animate, splitText, stagger, utils } from 'animejs';
 import { api, BLOOD_GROUPS, type DonorResult, type PublicStats } from '../api';
-import { Icon, TypePicker } from '../components';
+import { Icon, PlaceInput, TypePicker } from '../components';
+import type { Point } from '../geo';
 import { getLang, num, t } from '../i18n';
 import { NightMap, reducedMotion } from '../map';
 import { Link, navigate } from '../router';
@@ -44,6 +45,7 @@ export default function Home() {
 function Hero({ stats, donors }: { stats: PublicStats | null; donors: DonorResult[] }) {
   const [type, setType] = useState('');
   const [place, setPlace] = useState('');
+  const [picked, setPicked] = useState<Point | null>(null); // a suggestion the user chose; cleared when they type again
   const title = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const count = useRef<HTMLElement>(null);
@@ -69,7 +71,10 @@ function Hero({ stats, donors }: { stats: PublicStats | null; donors: DonorResul
   const find = (near = false) => {
     const q = new URLSearchParams({ bloodGroup: type });
     if (near) q.set('near', '1');
-    else if (place.trim()) q.set('location', place.trim());
+    else if (place.trim()) {
+      q.set('location', place.trim());
+      if (picked) { q.set('lat', String(picked.lat)); q.set('lng', String(picked.lng)); }
+    }
     navigate(`/find?${q}`);
   };
 
@@ -85,7 +90,7 @@ function Hero({ stats, donors }: { stats: PublicStats | null; donors: DonorResul
             <div className="field">
               <label htmlFor="hero-place">{t('Hospital or area')}</label>
               <div className="input-row">
-                <input id="hero-place" className="input" placeholder={t('e.g. Dhaka Medical College')} value={place} onChange={e => setPlace(e.target.value)} />
+                <PlaceInput id="hero-place" className="input" placeholder={t('e.g. Dhaka Medical College')} value={place} onValue={setPlace} onPlace={setPicked} />
                 <button type="button" className="icon-btn" aria-label={t('Search near my current location')} title={t('Near me')} onClick={() => find(true)}>
                   <Icon name="locate" />
                 </button>

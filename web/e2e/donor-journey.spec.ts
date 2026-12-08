@@ -70,3 +70,20 @@ test('a forgotten password can be reset from the login page', async ({ page }) =
   // Same answer whether or not the account exists.
   await expect(page.getByText('If an account uses nobody@test.local, a reset link is on its way.')).toBeVisible();
 });
+
+test('a place picked from the home search suggestions is searched at its exact spot', async ({ page }) => {
+  await page.route('https://photon.komoot.io/**', route => route.fulfill({
+    json: { features: [{ geometry: { coordinates: [90.4152, 23.7925] }, properties: { name: 'Gulshan 2', city: 'Dhaka' } }] },
+  }));
+  await page.goto('/');
+  await page.getByRole('radio', { name: 'O+', exact: true }).first().check();
+  const place = page.getByLabel('Hospital or area');
+  await place.fill('Gulsh');
+  await expect(page.locator('#hero-place-places option')).toHaveAttribute('value', 'Gulshan 2, Dhaka');
+  await place.fill('Gulshan 2, Dhaka'); // what choosing the suggestion does
+
+  const search = page.waitForRequest(r => r.url().includes('/api/donors?'));
+  await place.press('Enter');
+  const url = new URL((await search).url());
+  expect([url.searchParams.get('lat'), url.searchParams.get('lng')]).toEqual(['23.7925', '90.4152']);
+});
